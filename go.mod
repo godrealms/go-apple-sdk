@@ -1,8 +1,6 @@
 module github.com/godrealms/go-apple-sdk/v2
 
-go 1.25.0
-
-toolchain go1.26.4
+go 1.24.0
 
 require (
 	github.com/go-resty/resty/v2 v2.17.2
@@ -10,4 +8,4 @@ require (
 	github.com/google/uuid v1.6.0
 )
 
-require golang.org/x/net v0.56.0 // indirect
+require golang.org/x/net v0.48.0 // indirect
