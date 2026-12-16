@@ -112,12 +112,68 @@ type ConsumptionRequest struct {
 // is set. The previous code passed `Result: &result` where result
 // was a *string — which would silently corrupt any future error
 // responses Apple started returning.
+//
+// Deprecated: Apple's V1 consumption endpoint rejects non-consumable and
+// non-renewing subscription transactions with error 4000047
+// (InvalidTransactionTypeNotSupportedError). Use SendConsumptionInformationV2 instead.
 func SendConsumptionInformation(ctx context.Context, client *Apple.Client, transactionId string, body *ConsumptionRequest) error {
 	client.SetService(Apple.AppStoreServerClient)
 	params := Apple.RequestParams{
 		Ctx:    ctx,
 		Method: "PUT",
 		Path:   "/inApps/v1/transactions/consumption/{transactionId}",
+		Headers: map[string]string{
+			"Accept": "application/json",
+		},
+		PathParams: map[string]string{
+			"transactionId": transactionId,
+		},
+		Body: body,
+	}
+
+	if err := client.Request(params); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ConsumptionRequestV2 is the request body for the Send Consumption Information V2
+// endpoint (PUT /inApps/v2/transactions/consumption/{transactionId}), which supports
+// all in-app purchase types (consumables, non-consumables, auto-renewable subscriptions,
+// and non-renewing subscriptions).
+type ConsumptionRequestV2 struct {
+	// (Required) A Boolean value that indicates whether the customer consented to
+	// provide consumption data. Apple rejects requests where this is false (HTTP 400).
+	CustomerConsented types.CustomerConsented `json:"customerConsented"`
+
+	// (Required) Indicates whether the app successfully delivered a working in-app purchase.
+	DeliveryStatus types.DeliveryStatusV2 `json:"deliveryStatus"`
+
+	// (Required) A Boolean value that indicates whether you provided, prior to its
+	// purchase, a free sample or trial of the content, or information about its functionality.
+	SampleContentProvided types.SampleContentProvided `json:"sampleContentProvided"`
+
+	// (Optional) The percentage, in milliunits (0–100000, where 100000 = 100%), of the
+	// in-app purchase the customer consumed. Omit (nil) for auto-renewable subscriptions,
+	// as Apple calculates elapsed-time consumption automatically. If DeliveryStatus is not
+	// DELIVERED, this must be 0 or omitted.
+	ConsumptionPercentage *int32 `json:"consumptionPercentage,omitempty"`
+
+	// (Optional) Your preferred outcome for the refund request (DECLINE, GRANT_FULL,
+	// or GRANT_PRORATED).
+	RefundPreference types.RefundPreferenceV2 `json:"refundPreference,omitempty"`
+}
+
+// SendConsumptionInformationV2 sends consumption information for any in-app purchase
+// type (consumable, non-consumable, auto-renewable subscription, or non-renewing
+// subscription) to the App Store Server API V2 consumption endpoint after receiving
+// a CONSUMPTION_REQUEST notification. Apple returns 202 Accepted with an empty body.
+func SendConsumptionInformationV2(ctx context.Context, client *Apple.Client, transactionId string, body *ConsumptionRequestV2) error {
+	client.SetService(Apple.AppStoreServerClient)
+	params := Apple.RequestParams{
+		Ctx:    ctx,
+		Method: "PUT",
+		Path:   "/inApps/v2/transactions/consumption/{transactionId}",
 		Headers: map[string]string{
 			"Accept": "application/json",
 		},

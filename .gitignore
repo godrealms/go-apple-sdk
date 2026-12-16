@@ -31,6 +31,7 @@ go.work.sum
 # Secrets / private keys (never commit)
 *.p8
 *.pem
+!jws/apple_root_ca_g3.pem
 *.key
 *.pfx
 *.p12
