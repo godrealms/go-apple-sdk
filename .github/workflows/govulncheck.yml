@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           # Scan against the current supported stable Go toolchain (go.mod
-          # declares the minimum supported language version 1.24.0).
+          # declares the minimum supported language version 1.26.0).
           go-version: stable
           check-latest: true
       - name: Run govulncheck

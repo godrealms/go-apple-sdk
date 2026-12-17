@@ -29,7 +29,7 @@ Go Apple SDK 是一个覆盖 Apple 开发者生态两套核心 API 的 Go SDK，
 go get github.com/godrealms/go-apple-sdk/v2
 ```
 
-需要 Go 1.24 及以上（`go.mod` 声明 `go 1.24.0`）。
+需要 Go 1.26 及以上（`go.mod` 声明 `go 1.26.0`）。
 
 ## 目录
 

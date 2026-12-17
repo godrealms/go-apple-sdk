@@ -3,7 +3,7 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。自 `v2.0.0` 起模块路径为
 `github.com/godrealms/go-apple-sdk/v2`，import 需相应更新。
 
-## Unreleased
+## v2.2.0 - 2026-12-17
 
 ### 全仓深度代码审查与工程加固批次（2026-12-17）
 
@@ -42,9 +42,13 @@
 - **跨源请求与路径穿越防护**：`AppStoreConnect` 的 `resolveURL`（含分页 `links.next`）严格校验同源与反向代理 `BaseURL` 路径前缀边界，拒绝 `.` / `..`（含 `%2e` 编码）穿越；HTTPS 模式下 `ExecuteUploadOperations` 拒绝明文 HTTP 上传地址；根 `Client.Request` 新增 `validateRequestPath` 及 `PathParams` / `RawPathParams` 校验，拦截跨源 URL、协议相对 URL（`//`）、fragment 及路径穿越段。
 - **内存上限保护与日志全量脱敏**：根 `Client` 与 `AppStoreConnect` 全链路（JSON、报表、流式错误响应、分片上传响应）默认启用 64 MiB 响应体上限防止恶意大包 OOM；默认关闭库内标准库 `log` 噪音与 Resty 默认 `Stderr` 输出；诊断日志补齐响应头 `Set-Cookie` 与非规范大小写敏感头的全量 `[REDACTED]` 脱敏。
 
+#### Changed
+
+- **Go 版本升级**：最低支持 Go 版本升级至 **`go 1.26.0`**（`toolchain go1.26.12`，同步升级 `golang.org/x/net v0.65.0` 与 CI 测试矩阵，`govulncheck ./...` 零漏洞）。
+
 #### Engineering & Tests
 
-- **CI 与工具链**：`govulncheck` 工作流升级使用 `go-version: stable` 运行漏洞扫描（同时保留 `go.mod` 的 `go 1.24.0` 最低版本兼容）；`ci.yml` 固定 `lint` 任务为 `go-version: "1.26.x"` 以匹配 `golangci-lint v2.12.1`，并在 Windows `go mod tidy` 校验步骤显式声明 `shell: bash`；加固 `scripts/update-spec.sh` 并为 `scripts/*.sh` 赋予可执行权限；同步更新 `README.md` 与 `examples/`。
+- **CI 与工具链**：`ci.yml` 测试矩阵升级至 `go: ["1.26.x"]` + `"stable"`，固定 `lint` 任务为 `go-version: "1.26.x"` 以匹配 `golangci-lint v2.12.1`，并在 Windows `go mod tidy` 校验步骤显式声明 `shell: bash`；`govulncheck` 工作流统一使用 `go-version: stable`；加固 `scripts/update-spec.sh` 并为 `scripts/*.sh` 赋予可执行权限；同步更新 `README.md` 与 `examples/`。
 - **测试覆盖率**：新增 OpenAPI 4.3 契约测试与全量边界回归测试（根包 `79.0%`、`app-store-connect` `82.1%`、`app-store-server` `78.7%`、`app-store-server-notifications` `100.0%`、`jws` `92.6%`、`gen-asc/parser` `91.7%`）。
 
 ## v2.1.1 - 2026-12-16
