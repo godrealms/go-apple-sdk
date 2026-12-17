@@ -75,4 +75,8 @@ const (
 	// SUBTYPE_UNREPORTED
 	// Indicates that Apple created an external purchase token for your app but didn’t receive a report.
 	SUBTYPE_UNREPORTED Subtype = "UNREPORTED"
+
+	// SUBTYPE_ACTIVE_TOKEN_REMINDER
+	// Indicates a reminder notification for an active external purchase custom link token.
+	SUBTYPE_ACTIVE_TOKEN_REMINDER Subtype = "ACTIVE_TOKEN_REMINDER"
 )

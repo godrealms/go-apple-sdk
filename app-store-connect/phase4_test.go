@@ -499,7 +499,7 @@ func TestInAppPurchases(t *testing.T) {
 	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == "POST" && r.URL.Path == "/v1/inAppPurchases":
+		case r.Method == "POST" && r.URL.Path == "/v2/inAppPurchases":
 			body := readBodyAsMap(t, r)
 			data, _ := body["data"].(map[string]any)
 			attrs, _ := data["attributes"].(map[string]any)
@@ -512,9 +512,9 @@ func TestInAppPurchases(t *testing.T) {
 			_, _ = w.Write(loadFixture(t, "in_app_purchase_created.json"))
 		case r.Method == "GET" && r.URL.Path == "/v1/apps/1234567890/inAppPurchasesV2":
 			_, _ = w.Write([]byte(`{"data":[{"type":"inAppPurchases","id":"iap-1","attributes":{"productId":"com.acme.widgets.pro"}}]}`))
-		case r.Method == "GET" && r.URL.Path == "/v1/inAppPurchases/iap-1":
+		case r.Method == "GET" && r.URL.Path == "/v2/inAppPurchases/iap-1":
 			_, _ = w.Write(loadFixture(t, "in_app_purchase_created.json"))
-		case r.Method == "PATCH" && r.URL.Path == "/v1/inAppPurchases/iap-1":
+		case r.Method == "PATCH" && r.URL.Path == "/v2/inAppPurchases/iap-1":
 			body := readBodyAsMap(t, r)
 			data, _ := body["data"].(map[string]any)
 			attrs, _ := data["attributes"].(map[string]any)
@@ -522,7 +522,7 @@ func TestInAppPurchases(t *testing.T) {
 				t.Errorf("name = %v", attrs["name"])
 			}
 			_, _ = w.Write(loadFixture(t, "in_app_purchase_created.json"))
-		case r.Method == "DELETE" && r.URL.Path == "/v1/inAppPurchases/iap-1":
+		case r.Method == "DELETE" && r.URL.Path == "/v2/inAppPurchases/iap-1":
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)

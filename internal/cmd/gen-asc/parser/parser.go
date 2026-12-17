@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/ir"
@@ -138,7 +139,7 @@ func decodeRaw(data []byte) (*rawSpec, error) {
 func extractResources(raw *rawSpec) []ir.Resource {
 	groups := make(map[string][]pathOp)
 	for pathTmpl, rawItem := range raw.Paths {
-		apiName := resourceFromPath(pathTmpl)
+		ver, apiName := parseVersionAndResource(pathTmpl)
 		if apiName == "" {
 			continue
 		}
@@ -155,9 +156,10 @@ func extractResources(raw *rawSpec) []ir.Resource {
 				continue
 			}
 			groups[apiName] = append(groups[apiName], pathOp{
-				Path: pathTmpl,
-				Verb: verb,
-				Op:   op,
+				Version: ver,
+				Path:    pathTmpl,
+				Verb:    verb,
+				Op:      op,
 			})
 		}
 	}
@@ -182,9 +184,10 @@ func extractResources(raw *rawSpec) []ir.Resource {
 
 // pathOp is a single HTTP verb + path template + raw operation body.
 type pathOp struct {
-	Path string
-	Verb string
-	Op   *rawOperation
+	Version string
+	Path    string
+	Verb    string
+	Op      *rawOperation
 }
 
 func verbOps(item *rawPathItem) map[string]*rawOperation {
@@ -197,28 +200,49 @@ func verbOps(item *rawPathItem) map[string]*rawOperation {
 	}
 }
 
-// resourceFromPath returns the resource name from a "/v1/foo/..."
-// template, or "" for non-v1 paths. It ignores path parameters and
-// sub-paths so "/v1/apps/{id}/relationships/appInfos" still maps to
-// "apps" — that's sufficient for Phase 6.1 counting; sub-resource
-// operations get distinguished by name in buildOperations.
-func resourceFromPath(p string) string {
+func versionNumber(ver string) int {
+	if !isVersionSegment(ver) {
+		return 0
+	}
+	n, err := strconv.Atoi(ver[1:])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func isVersionSegment(seg string) bool {
+	if len(seg) < 2 || seg[0] != 'v' {
+		return false
+	}
+	for i := 1; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseVersionAndResource extracts ("v1"|"v2"|"v3", "<resource>") from an
+// OpenAPI path template such as "/v2/inAppPurchases/{id}". Returns ("", "")
+// for paths that do not begin with a versioned resource segment.
+func parseVersionAndResource(p string) (string, string) {
 	p = strings.TrimPrefix(p, "/")
 	parts := strings.Split(p, "/")
-	if len(parts) < 2 || parts[0] != "v1" {
-		return ""
+	if len(parts) < 2 || !isVersionSegment(parts[0]) {
+		return "", ""
 	}
 	name := parts[1]
-	if strings.HasPrefix(name, "{") {
-		return ""
+	if name == "" || strings.HasPrefix(name, "{") {
+		return "", ""
 	}
-	return name
+	return parts[0], name
 }
 
 // buildOperations converts a grouped list of path+verb+raw-op into
-// named ir.Operation entries. Naming rules are deliberately
-// conservative in Phase 6.1; Phase 6.3 will refine them once we see
-// how Apple names everything in practice.
+// named ir.Operation entries, disambiguating cross-version collisions
+// (e.g. /v1/foo/{id} deprecated vs /v2/foo/{id} active) so every
+// operation within a Resource has a unique Go method name.
 func buildOperations(apiName string, ops []pathOp) []ir.Operation {
 	sort.SliceStable(ops, func(i, j int) bool {
 		if ops[i].Path != ops[j].Path {
@@ -228,16 +252,79 @@ func buildOperations(apiName string, ops []pathOp) []ir.Operation {
 	})
 
 	out := make([]ir.Operation, 0, len(ops))
-	for _, po := range ops {
+	counts := make(map[string][]int)
+	for i, po := range ops {
+		ver := po.Version
+		if ver == "" {
+			ver, _ = parseVersionAndResource(po.Path)
+		}
 		name := operationName(apiName, po)
 		out = append(out, ir.Operation{
 			Name:         name,
+			APIVersion:   ver,
 			HTTPMethod:   po.Verb,
 			PathTemplate: po.Path,
 			Summary:      po.Op.Summary,
 			Deprecated:   po.Op.Deprecated,
 			DocURL:       po.Op.ExternalDocs.URL,
 		})
+		counts[name] = append(counts[name], i)
+	}
+
+	// Disambiguate colliding method names across API versions (/v1 vs /v2 vs /v3).
+	// Prefer keeping the bare canonical name on the highest non-deprecated version
+	// and suffixing older/deprecated variants with their uppercase version (e.g. GetV1).
+	// Seed `used` with every non-colliding operation name and iterate collision
+	// buckets in sorted order so cross-bucket disambiguation is deterministic and
+	// can never collide with an existing sub-resource method name.
+	used := make(map[string]bool, len(out))
+	var collidingNames []string
+	for name, idxs := range counts {
+		if len(idxs) == 1 {
+			used[name] = true
+		} else {
+			collidingNames = append(collidingNames, name)
+		}
+	}
+	sort.Strings(collidingNames)
+
+	preferredByBucket := make(map[string]int, len(collidingNames))
+	for _, name := range collidingNames {
+		idxs := counts[name]
+		preferred := -1
+		for _, idx := range idxs {
+			if !out[idx].Deprecated {
+				if preferred == -1 || versionNumber(out[idx].APIVersion) > versionNumber(out[preferred].APIVersion) {
+					preferred = idx
+				}
+			}
+		}
+		if preferred == -1 {
+			for _, idx := range idxs {
+				if preferred == -1 || versionNumber(out[idx].APIVersion) > versionNumber(out[preferred].APIVersion) {
+					preferred = idx
+				}
+			}
+		}
+		preferredByBucket[name] = preferred
+		used[out[preferred].Name] = true
+	}
+
+	for _, name := range collidingNames {
+		idxs := counts[name]
+		preferred := preferredByBucket[name]
+		for _, idx := range idxs {
+			if idx == preferred {
+				continue
+			}
+			baseCandidate := out[idx].Name + strings.ToUpper(out[idx].APIVersion)
+			candidate := baseCandidate
+			for suffix := 2; used[candidate]; suffix++ {
+				candidate = fmt.Sprintf("%s_%d", baseCandidate, suffix)
+			}
+			used[candidate] = true
+			out[idx].Name = candidate
+		}
 	}
 	return out
 }
@@ -245,13 +332,20 @@ func buildOperations(apiName string, ops []pathOp) []ir.Operation {
 // operationName chooses a Go method name from the verb + path.
 //
 //	GET  /v1/apps                 -> "List"
-//	GET  /v1/apps/{id}            -> "Get"
-//	POST /v1/apps                 -> "Create"
+//	GET  /v2/inAppPurchases/{id}  -> "Get"
+//	POST /v2/inAppPurchases       -> "Create"
 //	PATCH /v1/apps/{id}           -> "Update"
 //	DELETE /v1/apps/{id}          -> "Delete"
 //	any sub-path                  -> verb + PascalCase(tail) fallback
 func operationName(apiName string, po pathOp) string {
-	base := "/v1/" + apiName
+	ver := po.Version
+	if ver == "" {
+		ver, _ = parseVersionAndResource(po.Path)
+	}
+	if ver == "" {
+		ver = "v1"
+	}
+	base := "/" + ver + "/" + apiName
 	switch {
 	case po.Path == base && po.Verb == "GET":
 		return "List"

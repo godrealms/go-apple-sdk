@@ -1,20 +1,32 @@
 package AppStoreConnect
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// DefaultBaseURL is the production host for the App Store Connect API.
-// Sandbox shares the same host; there is no separate sandbox endpoint.
-const DefaultBaseURL = "https://api.appstoreconnect.apple.com"
+const (
+	// DefaultBaseURL is the production host for the App Store Connect API.
+	// Sandbox shares the same host; there is no separate sandbox endpoint.
+	DefaultBaseURL = "https://api.appstoreconnect.apple.com"
+
+	defaultMaxJSONResponseBytes   int64         = 64 << 20  // 64 MiB cap for JSON:API responses
+	defaultMaxReportResponseBytes int64         = 512 << 20 // 512 MiB cap for decompressed TSV reports
+	defaultMaxRetryWait           time.Duration = 60 * time.Second
+)
 
 // Config configures a [Service].
 type Config struct {
@@ -31,6 +43,24 @@ type Config struct {
 	// completed HTTP round trip. Leaving it nil silences the SDK.
 	// See [Logger] for the field semantics.
 	Logger Logger
+	// MaxResponseBytes caps the maximum number of bytes read from a single
+	// response body (and decompressed report payload) to guard against
+	// unbounded memory growth. Defaults to 64 MiB for JSON and 512 MiB for
+	// reports when <= 0.
+	MaxResponseBytes int64
+	// MaxRetries specifies how many times idempotent requests (GET, HEAD, PUT,
+	// DELETE) should be retried on HTTP 429 Too Many Requests or 502/503/504
+	// responses, honoring the Retry-After header with exponential backoff and
+	// jitter. Defaults to 0 (no automatic retries).
+	MaxRetries int
+	// RetryBaseDelay sets the initial backoff delay before jitter when
+	// MaxRetries > 0 and no Retry-After header is present. Defaults to 500ms.
+	RetryBaseDelay time.Duration
+	// MaxRetryWait caps how long a single automatic retry may sleep. When a
+	// server sends a Retry-After value larger than MaxRetryWait (or past the
+	// request context's deadline), the SDK fails fast and returns the *APIError
+	// immediately instead of stalling the caller. Defaults to 60s when <= 0.
+	MaxRetryWait time.Duration
 }
 
 // Logger is the minimal structured-logging hook exposed by the SDK.
@@ -95,11 +125,15 @@ func (f LoggerFunc) Log(r LogRecord) { f(r) }
 //
 // Service is safe for concurrent use by multiple goroutines.
 type Service struct {
-	baseURL    string
-	httpClient *http.Client
-	authorizer Authorizer
-	userAgent  string
-	logger     Logger
+	baseURL          string
+	httpClient       *http.Client
+	authorizer       Authorizer
+	userAgent        string
+	logger           Logger
+	maxResponseBytes int64
+	maxRetries       int
+	retryBaseDelay   time.Duration
+	maxRetryWait     time.Duration
 
 	apps            *AppsService
 	reports         *ReportsService
@@ -116,11 +150,45 @@ type Service struct {
 
 	appStoreVersions             *AppStoreVersionsService
 	appStoreVersionSubmissions   *AppStoreVersionSubmissionsService
+	reviewSubmissions            *ReviewSubmissionsService
 	appStoreVersionLocalizations *AppStoreVersionLocalizationsService
 	appScreenshotSets            *AppScreenshotSetsService
 	appScreenshots               *AppScreenshotsService
 	inAppPurchases               *InAppPurchasesService
 	subscriptionGroups           *SubscriptionGroupsService
+}
+
+// NewSafeHTTPClient constructs an *http.Client with the given timeout and a
+// redirect policy that refuses HTTPS-to-HTTP scheme downgrades across all hops
+// and strips credential headers across any host or scheme boundary. Passing
+// timeout == 0 disables the client-wide hard timeout so per-request context
+// deadlines govern long uploads or streaming downloads; negative values
+// default to 30 seconds.
+func NewSafeHTTPClient(timeout time.Duration) *http.Client {
+	if timeout < 0 {
+		timeout = 30 * time.Second
+	}
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return &ClientError{Message: "stopped after 10 redirects"}
+			}
+			origin := via[0].URL
+			prev := via[len(via)-1].URL
+			if (strings.EqualFold(origin.Scheme, "https") || strings.EqualFold(prev.Scheme, "https")) &&
+				!strings.EqualFold(req.URL.Scheme, "https") {
+				return &ClientError{Message: "refusing HTTPS to HTTP redirect downgrade"}
+			}
+			if !strings.EqualFold(req.URL.Host, origin.Host) || !strings.EqualFold(req.URL.Scheme, origin.Scheme) ||
+				!strings.EqualFold(req.URL.Host, prev.Host) || !strings.EqualFold(req.URL.Scheme, prev.Scheme) {
+				req.Header.Del("Authorization")
+				req.Header.Del("Cookie")
+				req.Header.Del("Proxy-Authorization")
+			}
+			return nil
+		},
+	}
 }
 
 // New constructs a [Service] with the given configuration.
@@ -135,14 +203,26 @@ func New(cfg Config) *Service {
 	}
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = NewSafeHTTPClient(30 * time.Second)
+	}
+	retryDelay := cfg.RetryBaseDelay
+	if retryDelay <= 0 {
+		retryDelay = 500 * time.Millisecond
+	}
+	maxWait := cfg.MaxRetryWait
+	if maxWait <= 0 {
+		maxWait = defaultMaxRetryWait
 	}
 	s := &Service{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: httpClient,
-		authorizer: cfg.Authorizer,
-		userAgent:  cfg.UserAgent,
-		logger:     cfg.Logger,
+		baseURL:          strings.TrimRight(baseURL, "/"),
+		httpClient:       httpClient,
+		authorizer:       cfg.Authorizer,
+		userAgent:        cfg.UserAgent,
+		logger:           cfg.Logger,
+		maxResponseBytes: cfg.MaxResponseBytes,
+		maxRetries:       cfg.MaxRetries,
+		retryBaseDelay:   retryDelay,
+		maxRetryWait:     maxWait,
 	}
 	s.apps = &AppsService{svc: s}
 	s.reports = &ReportsService{svc: s}
@@ -157,6 +237,7 @@ func New(cfg Config) *Service {
 	s.userInvitations = &UserInvitationsService{svc: s}
 	s.appStoreVersions = &AppStoreVersionsService{svc: s}
 	s.appStoreVersionSubmissions = &AppStoreVersionSubmissionsService{svc: s}
+	s.reviewSubmissions = &ReviewSubmissionsService{svc: s}
 	s.appStoreVersionLocalizations = &AppStoreVersionLocalizationsService{svc: s}
 	s.appScreenshotSets = &AppScreenshotSetsService{svc: s}
 	s.appScreenshots = &AppScreenshotsService{svc: s}
@@ -221,12 +302,20 @@ func (s *Service) UserInvitations() *UserInvitationsService { return s.userInvit
 // See https://developer.apple.com/documentation/appstoreconnectapi/app_store_versions
 func (s *Service) AppStoreVersions() *AppStoreVersionsService { return s.appStoreVersions }
 
-// AppStoreVersionSubmissions returns the sub-service for submitting
-// App Store versions for review (the programmatic "Submit for Review"
-// button).
-// See https://developer.apple.com/documentation/appstoreconnectapi/app_store_version_submissions
+// AppStoreVersionSubmissions returns the legacy sub-service for submitting
+// App Store versions for review.
+//
+// Deprecated: Apple removed POST /v1/appStoreVersionSubmissions in App Store
+// Connect API v4.3. Use [Service.ReviewSubmissions] instead.
 func (s *Service) AppStoreVersionSubmissions() *AppStoreVersionSubmissionsService {
 	return s.appStoreVersionSubmissions
+}
+
+// ReviewSubmissions returns the sub-service for managing modern App Store
+// review submissions (/v1/reviewSubmissions and /v1/reviewSubmissionItems).
+// See https://developer.apple.com/documentation/appstoreconnectapi/review_submissions
+func (s *Service) ReviewSubmissions() *ReviewSubmissionsService {
+	return s.reviewSubmissions
 }
 
 // AppStoreVersionLocalizations returns the sub-service for managing
@@ -249,7 +338,7 @@ func (s *Service) AppScreenshotSets() *AppScreenshotSetsService { return s.appSc
 func (s *Service) AppScreenshots() *AppScreenshotsService { return s.appScreenshots }
 
 // InAppPurchases returns the sub-service for non-subscription in-app
-// purchases under /v1/inAppPurchasesV2.
+// purchases (/v1/apps/{id}/inAppPurchasesV2 and /v2/inAppPurchases).
 // See https://developer.apple.com/documentation/appstoreconnectapi/in-app_purchases_v2
 func (s *Service) InAppPurchases() *InAppPurchasesService { return s.inAppPurchases }
 
@@ -286,6 +375,9 @@ func (s *Service) logRequest(method, reqURL string, statusCode int, start time.T
 // or an absolute URL (e.g. an Apple pagination "next" link); both are
 // supported so paginators can follow cursor links verbatim.
 func (s *Service) do(ctx context.Context, method, path string, query *Query, body any, out any) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	start := time.Now()
 	reqURL, err := s.resolveURL(path, query)
 	if err != nil {
@@ -294,7 +386,7 @@ func (s *Service) do(ctx context.Context, method, path string, query *Query, bod
 		return wrapped
 	}
 
-	var bodyReader io.Reader
+	var bodyBytes []byte
 	if body != nil {
 		buf, err := json.Marshal(body)
 		if err != nil {
@@ -302,37 +394,20 @@ func (s *Service) do(ctx context.Context, method, path string, query *Query, bod
 			s.logRequest(method, reqURL, 0, start, wrapped)
 			return wrapped
 		}
-		bodyReader = bytes.NewReader(buf)
+		bodyBytes = buf
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, reqURL, bodyReader)
+	resp, err := s.sendWithRetry(ctx, method, reqURL, "application/json", bodyBytes, start)
 	if err != nil {
-		wrapped := &ClientError{Message: "build request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return wrapped
-	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if s.userAgent != "" {
-		req.Header.Set("User-Agent", s.userAgent)
-	}
-	if err := s.authorizer.Authorize(req); err != nil {
-		wrapped := &ClientError{Message: "authorize request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return wrapped
-	}
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		wrapped := &ClientError{Message: "execute request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return wrapped
+		return err
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	jsonLimit := s.maxResponseBytes
+	if jsonLimit <= 0 {
+		jsonLimit = defaultMaxJSONResponseBytes
+	}
+	respBody, err := readBounded(resp.Body, jsonLimit)
 	if err != nil {
 		wrapped := &ClientError{Message: "read response body", Cause: err}
 		s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
@@ -372,6 +447,9 @@ func (s *Service) do(ctx context.Context, method, path string, query *Query, bod
 // Report endpoints serve JSON error bodies on failure, not gzipped
 // ones, so this treatment is correct.
 func (s *Service) doRaw(ctx context.Context, method, path string, query *Query) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	start := time.Now()
 	reqURL, err := s.resolveURL(path, query)
 	if err != nil {
@@ -380,33 +458,24 @@ func (s *Service) doRaw(ctx context.Context, method, path string, query *Query) 
 		return nil, wrapped
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, reqURL, nil)
-	if err != nil {
-		wrapped := &ClientError{Message: "build request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return nil, wrapped
-	}
 	// Apple's report endpoints require this Accept header to serve
 	// the gzipped TSV payload.
-	req.Header.Set("Accept", "application/a-gzip, application/json")
-	if s.userAgent != "" {
-		req.Header.Set("User-Agent", s.userAgent)
-	}
-	if err := s.authorizer.Authorize(req); err != nil {
-		wrapped := &ClientError{Message: "authorize request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return nil, wrapped
-	}
-
-	resp, err := s.httpClient.Do(req)
+	resp, err := s.sendWithRetry(ctx, method, reqURL, "application/a-gzip, application/json", nil, start)
 	if err != nil {
-		wrapped := &ClientError{Message: "execute request", Cause: err}
-		s.logRequest(method, reqURL, 0, start, wrapped)
-		return nil, wrapped
+		return nil, err
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	rawLimit := s.maxResponseBytes
+	if rawLimit <= 0 {
+		rawLimit = defaultMaxReportResponseBytes
+	}
+	const gzipFramingSlack int64 = 64 << 10
+	wireLimit := rawLimit
+	if wireLimit <= math.MaxInt64-gzipFramingSlack {
+		wireLimit += gzipFramingSlack
+	}
+	respBody, err := readBounded(resp.Body, wireLimit)
 	if err != nil {
 		wrapped := &ClientError{Message: "read response body", Cause: err}
 		s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
@@ -421,10 +490,10 @@ func (s *Service) doRaw(ctx context.Context, method, path string, query *Query) 
 
 	// Apple reports ship the gzip as the payload itself — not as
 	// transport encoding — so http.Client will not decode it. Detect
-	// via Content-Type (application/a-gzip) or a magic-number sniff
-	// so we can transparently hand the caller plain TSV bytes.
-	ct := resp.Header.Get("Content-Type")
-	if strings.Contains(ct, "gzip") || isGzipped(respBody) {
+	// via magic-number sniff or Content-Type (application/a-gzip), while
+	// skipping redundant decompression if http.Transport already gunzipped
+	// a Content-Encoding: gzip response (resp.Uncompressed == true).
+	if shouldGunzipReport(resp, respBody) {
 		zr, err := gzip.NewReader(bytes.NewReader(respBody))
 		if err != nil {
 			wrapped := &ClientError{Message: "open gzip stream", Cause: err}
@@ -432,16 +501,323 @@ func (s *Service) doRaw(ctx context.Context, method, path string, query *Query) 
 			return nil, wrapped
 		}
 		defer zr.Close()
-		decoded, err := io.ReadAll(zr)
+		decoded, err := readBounded(zr, rawLimit)
 		if err != nil {
 			wrapped := &ClientError{Message: "decompress gzip stream", Cause: err}
 			s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
 			return nil, wrapped
 		}
 		respBody = decoded
+	} else if int64(len(respBody)) > rawLimit {
+		wrapped := &ClientError{
+			Message: "read response body",
+			Cause:   fmt.Errorf("payload exceeds maximum size of %d bytes", rawLimit),
+		}
+		s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
+		return nil, wrapped
 	}
 	s.logRequest(method, reqURL, resp.StatusCode, start, nil)
 	return respBody, nil
+}
+
+type boundedStreamReader struct {
+	r     io.Reader
+	limit int64
+	read  int64
+}
+
+func (b *boundedStreamReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	rem := b.limit - b.read
+	if rem <= 0 {
+		const maxEmptyProbes = 100
+		var probe [1]byte
+		for range maxEmptyProbes {
+			n, err := b.r.Read(probe[:])
+			if n > 0 {
+				return 0, &ClientError{Message: fmt.Sprintf("stream exceeds maximum size of %d bytes", b.limit)}
+			}
+			if err != nil {
+				return 0, err
+			}
+		}
+		return 0, io.ErrNoProgress
+	}
+	if int64(len(p)) > rem {
+		p = p[:rem]
+	}
+	n, err := b.r.Read(p)
+	b.read += int64(n)
+	return n, err
+}
+
+type compositeReadCloser struct {
+	io.Reader
+	closers []io.Closer
+}
+
+func (c *compositeReadCloser) Close() error {
+	var firstErr error
+	for _, cl := range c.closers {
+		if err := cl.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// doStream performs an HTTP request and returns a streaming io.ReadCloser
+// yielding the (transparently gunzipped) response payload without buffering
+// the entire report in memory. Callers MUST close the returned ReadCloser.
+func (s *Service) doStream(ctx context.Context, method, path string, query *Query) (io.ReadCloser, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	start := time.Now()
+	reqURL, err := s.resolveURL(path, query)
+	if err != nil {
+		wrapped := &ClientError{Message: "invalid request URL", Cause: err}
+		s.logRequest(method, path, 0, start, wrapped)
+		return nil, wrapped
+	}
+
+	resp, err := s.sendWithRetry(ctx, method, reqURL, "application/a-gzip, application/json", nil, start)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		errLimit := s.maxResponseBytes
+		if errLimit <= 0 {
+			errLimit = defaultMaxJSONResponseBytes
+		}
+		errBody, readErr := readBounded(resp.Body, errLimit)
+		if readErr != nil {
+			wrapped := &ClientError{Message: "read response body", Cause: readErr}
+			s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
+			return nil, wrapped
+		}
+		apiErr := parseErrorBody(resp.StatusCode, errBody)
+		s.logRequest(method, reqURL, resp.StatusCode, start, apiErr)
+		return nil, apiErr
+	}
+
+	rawLimit := s.maxResponseBytes
+	if rawLimit <= 0 {
+		rawLimit = defaultMaxReportResponseBytes
+	}
+	const gzipFramingSlack int64 = 64 << 10 // 64 KiB allowance for GZIP header/CRC framing on tiny limits
+	wireLimit := rawLimit
+	if wireLimit <= (1<<63-1)-gzipFramingSlack {
+		wireLimit += gzipFramingSlack
+	}
+
+	boundedWire := &boundedStreamReader{r: resp.Body, limit: wireLimit}
+	br := bufio.NewReader(boundedWire)
+	magic, _ := br.Peek(2)
+	if shouldGunzipReport(resp, magic) {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			resp.Body.Close()
+			wrapped := &ClientError{Message: "open gzip stream", Cause: err}
+			s.logRequest(method, reqURL, resp.StatusCode, start, wrapped)
+			return nil, wrapped
+		}
+		s.logRequest(method, reqURL, resp.StatusCode, start, nil)
+		return &compositeReadCloser{
+			Reader:  &boundedStreamReader{r: zr, limit: rawLimit},
+			closers: []io.Closer{zr, resp.Body},
+		}, nil
+	}
+
+	s.logRequest(method, reqURL, resp.StatusCode, start, nil)
+	return &compositeReadCloser{
+		Reader:  &boundedStreamReader{r: br, limit: rawLimit},
+		closers: []io.Closer{resp.Body},
+	}, nil
+}
+
+// sendWithRetry builds, signs, and dispatches an HTTP request, automatically
+// retrying idempotent requests on 429 / 502 / 503 / 504 up to s.maxRetries
+// times with Retry-After + exponential backoff + jitter.
+func (s *Service) sendWithRetry(ctx context.Context, method, reqURL, accept string, bodyBytes []byte, start time.Time) (*http.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	canRetry := s.maxRetries > 0 && isIdempotentMethod(method)
+	maxAttempts := 1
+	if canRetry {
+		maxAttempts += s.maxRetries
+	}
+
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		var bodyReader io.Reader
+		if bodyBytes != nil {
+			bodyReader = bytes.NewReader(bodyBytes)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, reqURL, bodyReader)
+		if err != nil {
+			wrapped := &ClientError{Message: "build request", Cause: err}
+			s.logRequest(method, reqURL, 0, start, wrapped)
+			return nil, wrapped
+		}
+		req.Header.Set("Accept", accept)
+		if bodyBytes != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if s.userAgent != "" {
+			req.Header.Set("User-Agent", s.userAgent)
+		}
+		if err := s.authorizer.Authorize(req); err != nil {
+			wrapped := &ClientError{Message: "authorize request", Cause: err}
+			s.logRequest(method, reqURL, 0, start, wrapped)
+			return nil, wrapped
+		}
+
+		resp, err := s.httpClient.Do(req)
+		if err != nil {
+			wrapped := &ClientError{Message: "execute request", Cause: err}
+			s.logRequest(method, reqURL, 0, start, wrapped)
+			return nil, wrapped
+		}
+
+		if attempt+1 < maxAttempts && isRetryableStatus(resp.StatusCode) {
+			wait, shouldRetry := s.backoffDuration(ctx, attempt, resp.Header.Get("Retry-After"))
+			if !shouldRetry {
+				return resp, nil
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+
+			if err := ctx.Err(); err != nil {
+				wrapped := &ClientError{Message: "execute request", Cause: err}
+				s.logRequest(method, reqURL, 0, start, wrapped)
+				return nil, wrapped
+			}
+
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				wrapped := &ClientError{Message: "execute request", Cause: ctx.Err()}
+				s.logRequest(method, reqURL, 0, start, wrapped)
+				return nil, wrapped
+			case <-timer.C:
+				continue
+			}
+		}
+		return resp, nil
+	}
+	return nil, &ClientError{Message: "exhausted request attempts"}
+}
+
+func isIdempotentMethod(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPut, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func isRetryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+func parseRetryAfterDuration(retryAfter string, maxWait time.Duration) (time.Duration, bool, bool) {
+	ra := strings.TrimSpace(retryAfter)
+	if ra == "" {
+		return 0, false, false
+	}
+	const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+	secs, err := strconv.ParseInt(ra, 10, 64)
+	if err == nil {
+		if secs < 0 {
+			return 0, false, false
+		}
+		if secs > maxDurationSeconds {
+			return 0, true, false
+		}
+		d := time.Duration(secs) * time.Second
+		if d > maxWait {
+			return 0, true, false
+		}
+		return d, true, true
+	}
+	if errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(ra, "-") {
+		return 0, true, false
+	}
+	if t, err := http.ParseTime(ra); err == nil {
+		d := time.Until(t)
+		if d <= 0 {
+			return 0, true, true
+		}
+		if d > maxWait {
+			return 0, true, false
+		}
+		return d, true, true
+	}
+	return 0, false, false
+}
+
+func (s *Service) backoffDuration(ctx context.Context, attempt int, retryAfter string) (time.Duration, bool) {
+	maxWait := s.maxRetryWait
+	if maxWait <= 0 {
+		maxWait = defaultMaxRetryWait
+	}
+	checkAllowed := func(d time.Duration) (time.Duration, bool) {
+		if d < 0 || d > maxWait {
+			return 0, false
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Now().Add(d).After(deadline) {
+			return 0, false
+		}
+		return d, true
+	}
+
+	if wait, hasRA, withinCap := parseRetryAfterDuration(retryAfter, maxWait); hasRA {
+		if !withinCap {
+			return 0, false
+		}
+		return checkAllowed(wait)
+	}
+	shift := min(attempt, 6)
+	base := maxWait
+	if s.retryBaseDelay <= 0 {
+		base = 0
+	} else if s.retryBaseDelay <= maxWait>>shift {
+		base = s.retryBaseDelay << shift
+	}
+	// Full jitter between 50% and 100% of base delay.
+	half := int64(base / 2)
+	var wait time.Duration
+	if half <= 0 {
+		wait = base
+	} else {
+		wait = time.Duration(half + rand.Int64N(half))
+	}
+	return checkAllowed(wait)
+}
+
+// readBounded reads up to limit bytes from r. If r contains more than limit
+// bytes, it returns an error so callers fail fast instead of exhausting memory.
+func readBounded(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("payload exceeds maximum size of %d bytes", limit)
+	}
+	return data, nil
 }
 
 // isGzipped returns true if the given buffer begins with the gzip magic
@@ -451,32 +827,150 @@ func isGzipped(b []byte) bool {
 	return len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b
 }
 
-// resolveURL converts a path plus optional query into an absolute URL.
-// Accepts absolute URLs unchanged (for pagination link-following).
-func (s *Service) resolveURL(path string, query *Query) (string, error) {
-	var (
-		u   *url.URL
-		err error
-	)
-	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
-		// Absolute URL: pagination links returned by Apple, already encoded.
-		u, err = url.Parse(path)
-	} else {
-		// Relative path built by the SDK. Parse only the base, then assign the
-		// path via url.URL.Path (the *decoded* form) so that Go percent-encodes
-		// any characters illegal in a path segment (?, #, space, …). This stops
-		// a caller-supplied ID from injecting query parameters or a fragment —
-		// legitimate query parameters arrive only through the `query` argument.
-		u, err = url.Parse(s.baseURL)
-		if err == nil {
-			if !strings.HasPrefix(path, "/") {
-				path = "/" + path
+// shouldGunzipReport decides whether a report response stream/buffer needs
+// application-level gzip decompression. When Go's net/http Transport already
+// decompressed a Content-Encoding: gzip stream (resp.Uncompressed == true),
+// Content-Type may still say "application/a-gzip" even though the bytes are now
+// plain TSV; we avoid double-gunzipping unless the inner bytes still begin with
+// gzip magic.
+func shouldGunzipReport(resp *http.Response, sample []byte) bool {
+	if isGzipped(sample) {
+		return true
+	}
+	if resp == nil || resp.Uncompressed || len(sample) == 0 {
+		return false
+	}
+	return strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "gzip")
+}
+
+// hasDotSegment reports whether escapedPath contains any standalone "." or ".."
+// path segment (raw or percent-encoded) that HTTP servers or proxies collapse.
+func hasDotSegment(escapedPath string) bool {
+	for _, seg := range strings.Split(escapedPath, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+		if unescaped, err := url.PathUnescape(seg); err == nil {
+			if unescaped == "." || unescaped == ".." {
+				return true
 			}
-			u.Path += path
 		}
 	}
+	return false
+}
+
+// isBlank reports whether s is empty or contains only ASCII/Unicode whitespace.
+func isBlank(s string) bool {
+	return strings.TrimSpace(s) == ""
+}
+
+// buildPath joins a static base path prefix (such as "/v1/apps") with one or
+// more single-segment path components, percent-encoding each component via
+// url.PathEscape so caller-supplied IDs containing "/", "..", "?", or "#"
+// cannot traverse paths or inject query parameters.
+func buildPath(basePrefix string, segments ...string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(basePrefix, "/"))
+	for _, seg := range segments {
+		b.WriteByte('/')
+		b.WriteString(url.PathEscape(seg))
+	}
+	return b.String()
+}
+
+// hasURIScheme reports whether s starts with an RFC 3986 URI scheme ("scheme:").
+func hasURIScheme(s string) bool {
+	colon := strings.IndexByte(s, ':')
+	if colon <= 0 {
+		return false
+	}
+	for i := 0; i < colon; i++ {
+		c := s[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isAlpha {
+			return false
+		}
+		if !isAlpha && !isDigit && c != '+' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveURL converts a path plus optional query into an absolute URL.
+// Accepts absolute URLs (for pagination link-following) only when their
+// scheme, host, and base path prefix match s.baseURL, preventing Bearer token
+// leakage, protocol-relative host confusion ("//evil.com"), dot-segment path
+// traversal, or plaintext HTTP downgrade.
+func (s *Service) resolveURL(path string, query *Query) (string, error) {
+	base, err := url.Parse(s.baseURL)
 	if err != nil {
 		return "", err
+	}
+	basePrefix := strings.TrimRight(base.Path, "/")
+
+	var u *url.URL
+	if strings.HasPrefix(path, "//") || hasURIScheme(path) {
+		u, err = url.Parse(path)
+		if err != nil {
+			return "", err
+		}
+		if u.Scheme == "" || u.Host == "" || u.User != nil || u.Fragment != "" ||
+			!strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) {
+			return "", &ClientError{
+				Message: "cross-origin or downgraded URL rejected: " + path,
+			}
+		}
+		if hasDotSegment(u.EscapedPath()) {
+			return "", &ClientError{
+				Message: "dot-segment path traversal rejected: " + path,
+			}
+		}
+		if basePrefix != "" && u.Path != basePrefix && !strings.HasPrefix(u.Path, basePrefix+"/") {
+			return "", &ClientError{
+				Message: "cross-origin or downgraded URL rejected: " + path,
+			}
+		}
+	} else {
+		if strings.Contains(path, "#") {
+			return "", &ClientError{
+				Message: "invalid URL fragment in path: " + path,
+			}
+		}
+		u = base
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+		rel, relErr := url.Parse(path)
+		if relErr != nil {
+			return "", relErr
+		}
+		if rel.Scheme != "" || rel.Host != "" || rel.User != nil {
+			return "", &ClientError{
+				Message: "cross-origin or downgraded URL rejected: " + path,
+			}
+		}
+		if hasDotSegment(rel.EscapedPath()) {
+			return "", &ClientError{
+				Message: "dot-segment path traversal rejected: " + path,
+			}
+		}
+		baseEscaped := strings.TrimRight(u.EscapedPath(), "/")
+		if basePrefix != "" && (rel.Path == basePrefix || strings.HasPrefix(rel.Path, basePrefix+"/")) {
+			u.Path = rel.Path
+			u.RawPath = rel.EscapedPath()
+		} else {
+			u.Path = basePrefix + rel.Path
+			u.RawPath = baseEscaped + rel.EscapedPath()
+		}
+		if rel.RawQuery != "" {
+			if u.RawQuery == "" {
+				u.RawQuery = rel.RawQuery
+			} else {
+				u.RawQuery = u.RawQuery + "&" + rel.RawQuery
+			}
+		}
 	}
 
 	encoded := query.Encode()

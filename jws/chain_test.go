@@ -1,10 +1,14 @@
 package jws
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -105,4 +109,80 @@ func TestVerifySignature_NonECDSAKey(t *testing.T) {
 	cert := &x509.Certificate{PublicKey: &rsaKey.PublicKey}
 	err = verifySignature(cert, "header", "payload", make([]byte, 64))
 	assertReason(t, err, ReasonSignature)
+}
+
+func TestVerifySignature_WrongECDSACurve(t *testing.T) {
+	p384Key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatalf("p384 keygen: %v", err)
+	}
+	cert := &x509.Certificate{PublicKey: &p384Key.PublicKey}
+	err = verifySignature(cert, "header", "payload", make([]byte, 64))
+	assertReason(t, err, ReasonSignature)
+}
+
+func TestVerifyChain_NonServerAuthExtKeyUsageAllowed(t *testing.T) {
+	tc := testchain.New(t, testchain.WithLeafExtKeyUsages(x509.ExtKeyUsageCodeSigning))
+	err := verifyChain(
+		[]*x509.Certificate{tc.Leaf, tc.Intermediate, tc.Root},
+		tc.RootPool,
+		time.Now(),
+	)
+	if err != nil {
+		t.Fatalf("expected ExtKeyUsageCodeSigning leaf to pass with ExtKeyUsageAny, got %v", err)
+	}
+}
+
+func TestVerifyChain_UntrustedDisjointExpiredChainReturnsReasonChain(t *testing.T) {
+	trusted := testchain.New(t)
+	now := time.Now()
+
+	// Build an untrusted intermediate whose validity window [T-30d, T-20d]
+	// does NOT overlap with its leaf's validity window [T-10d, T-5d].
+	intKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intTpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(100),
+		Subject:               pkix.Name{CommonName: "untrusted disjoint intermediate"},
+		NotBefore:             now.Add(-30 * 24 * time.Hour),
+		NotAfter:              now.Add(-20 * 24 * time.Hour),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+	}
+	intDER, err := x509.CreateCertificate(rand.Reader, intTpl, intTpl, &intKey.PublicKey, intKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inter, err := x509.ParseCertificate(intDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafTpl := &x509.Certificate{
+		SerialNumber: big.NewInt(101),
+		Subject:      pkix.Name{CommonName: "untrusted disjoint leaf"},
+		NotBefore:    now.Add(-10 * 24 * time.Hour),
+		NotAfter:     now.Add(-5 * 24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTpl, inter, &leafKey.PublicKey, intKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(leafDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Because the chain never anchored to trusted.RootPool at any instant,
+	// verifyChain must report ReasonChain rather than ReasonExpired.
+	err = verifyChain([]*x509.Certificate{leaf, inter}, trusted.RootPool, now)
+	assertReason(t, err, ReasonChain)
 }

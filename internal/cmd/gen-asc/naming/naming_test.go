@@ -68,6 +68,8 @@ func TestPascalCase_Acronyms(t *testing.T) {
 		// -> "API" + "Key" -> "APIKey" (already covered, but make
 		// the head-position intent explicit).
 		{"apiResponse", "APIResponse"},
+		{"v2Url", "V2URL"},
+		{"customerReviewResponseV1Id", "CustomerReviewResponseV1ID"},
 	}
 	for _, c := range cases {
 		if got := PascalCase(c.in); got != c.want {

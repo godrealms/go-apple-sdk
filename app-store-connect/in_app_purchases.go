@@ -2,9 +2,10 @@ package AppStoreConnect
 
 import "context"
 
-// InAppPurchasesService provides access to /v1/inAppPurchasesV2,
-// Apple's managed catalog of non-subscription in-app purchases (the
-// "V2" endpoints replaced the legacy /v1/inAppPurchases surface).
+// InAppPurchasesService provides access to /v1/apps/{id}/inAppPurchasesV2
+// and /v2/inAppPurchases, Apple's managed catalog of non-subscription
+// in-app purchases (the "V2" endpoints replaced the legacy
+// /v1/inAppPurchases surface).
 //
 // Subscriptions live under /v1/subscriptionGroups and
 // /v1/subscriptions, not here — see [SubscriptionGroupsService].
@@ -23,14 +24,14 @@ type InAppPurchase = Resource[InAppPurchaseAttributes]
 //
 // Reference: https://developer.apple.com/documentation/appstoreconnectapi/inapppurchasev2/attributes
 type InAppPurchaseAttributes struct {
-	Name                 string `json:"name,omitempty"`
-	ProductID            string `json:"productId,omitempty"`
-	InAppPurchaseType    string `json:"inAppPurchaseType,omitempty"` // CONSUMABLE / NON_CONSUMABLE / NON_RENEWING_SUBSCRIPTION
-	State                string `json:"state,omitempty"`
-	ReviewNote           string `json:"reviewNote,omitempty"`
-	FamilySharable       *bool  `json:"familySharable,omitempty"`
-	ContentHosting       *bool  `json:"contentHosting,omitempty"`
-	AvailableInAllTerris *bool  `json:"availableInAllTerritories,omitempty"`
+	Name                      string `json:"name,omitempty"`
+	ProductID                 string `json:"productId,omitempty"`
+	InAppPurchaseType         string `json:"inAppPurchaseType,omitempty"` // CONSUMABLE / NON_CONSUMABLE / NON_RENEWING_SUBSCRIPTION
+	State                     string `json:"state,omitempty"`
+	ReviewNote                string `json:"reviewNote,omitempty"`
+	FamilySharable            *bool  `json:"familySharable,omitempty"`
+	ContentHosting            *bool  `json:"contentHosting,omitempty"`
+	AvailableInAllTerritories *bool  `json:"availableInAllTerritories,omitempty"`
 }
 
 // ListInAppPurchasesResponse is the decoded response for
@@ -44,11 +45,11 @@ type ListInAppPurchasesResponse struct {
 // ListForApp returns every in-app purchase configured for the given app.
 // Use the query builder to filter by state or project fields.
 func (s *InAppPurchasesService) ListForApp(ctx context.Context, appID string, query *Query) (*ListInAppPurchasesResponse, error) {
-	if appID == "" {
+	if isBlank(appID) {
 		return nil, &ClientError{Message: "InAppPurchases.ListForApp: appID is required"}
 	}
 	var doc Document[InAppPurchaseAttributes]
-	path := "/v1/apps/" + appID + "/inAppPurchasesV2"
+	path := buildPath("/v1/apps", appID, "inAppPurchasesV2")
 	if err := s.svc.do(ctx, "GET", path, query, nil, &doc); err != nil {
 		return nil, err
 	}
@@ -62,16 +63,27 @@ func (s *InAppPurchasesService) ListForApp(ctx context.Context, appID string, qu
 // ListForAppIterator returns a paginator that walks every page of IAPs
 // for an app.
 func (s *InAppPurchasesService) ListForAppIterator(appID string, query *Query) *Paginator[InAppPurchaseAttributes] {
-	return newPaginator[InAppPurchaseAttributes](s.svc, "/v1/apps/"+appID+"/inAppPurchasesV2", query)
+	if isBlank(appID) {
+		return newErrorPaginator[InAppPurchaseAttributes](&ClientError{Message: "InAppPurchases.ListForAppIterator: appID is required"})
+	}
+	return newPaginator[InAppPurchaseAttributes](s.svc, buildPath("/v1/apps", appID, "inAppPurchasesV2"), query)
+}
+
+// ListForAppAll fetches every page of IAPs configured for the given app.
+func (s *InAppPurchasesService) ListForAppAll(ctx context.Context, appID string, query *Query) ([]InAppPurchase, error) {
+	if isBlank(appID) {
+		return nil, &ClientError{Message: "InAppPurchases.ListForAppAll: appID is required"}
+	}
+	return s.ListForAppIterator(appID, query).All(ctx)
 }
 
 // Get fetches a single in-app purchase by resource id.
 func (s *InAppPurchasesService) Get(ctx context.Context, id string, query *Query) (*InAppPurchase, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "InAppPurchases.Get: id is required"}
 	}
 	var doc Document[InAppPurchaseAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/inAppPurchases/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v2/inAppPurchases", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -95,7 +107,7 @@ type CreateInAppPurchaseRequest struct {
 //
 // See https://developer.apple.com/documentation/appstoreconnectapi/create_an_in-app_purchase_v2
 func (s *InAppPurchasesService) Create(ctx context.Context, req CreateInAppPurchaseRequest) (*InAppPurchase, error) {
-	if req.AppID == "" || req.Name == "" || req.ProductID == "" || req.InAppPurchaseType == "" {
+	if isBlank(req.AppID) || isBlank(req.Name) || isBlank(req.ProductID) || isBlank(req.InAppPurchaseType) {
 		return nil, &ClientError{Message: "InAppPurchases.Create: AppID, Name, ProductID, and InAppPurchaseType are required"}
 	}
 	attrs := map[string]any{
@@ -121,7 +133,7 @@ func (s *InAppPurchasesService) Create(ctx context.Context, req CreateInAppPurch
 		},
 	}
 	var doc Document[InAppPurchaseAttributes]
-	if err := s.svc.do(ctx, "POST", "/v1/inAppPurchases", nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "POST", "/v2/inAppPurchases", nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -138,36 +150,46 @@ func NewInAppPurchaseUpdate() *InAppPurchaseUpdate {
 	return &InAppPurchaseUpdate{attrs: make(map[string]any)}
 }
 
+func (u *InAppPurchaseUpdate) ensure() {
+	if u.attrs == nil {
+		u.attrs = make(map[string]any)
+	}
+}
+
 // Name sets the developer-facing reference name.
 func (u *InAppPurchaseUpdate) Name(v string) *InAppPurchaseUpdate {
+	u.ensure()
 	u.attrs["name"] = v
 	return u
 }
 
 // ReviewNote sets the App Review reviewer note.
 func (u *InAppPurchaseUpdate) ReviewNote(v string) *InAppPurchaseUpdate {
+	u.ensure()
 	u.attrs["reviewNote"] = v
 	return u
 }
 
 // FamilySharable toggles whether the purchase is family-shareable.
 func (u *InAppPurchaseUpdate) FamilySharable(v bool) *InAppPurchaseUpdate {
+	u.ensure()
 	u.attrs["familySharable"] = v
 	return u
 }
 
 // Set applies an arbitrary attribute key/value pair.
 func (u *InAppPurchaseUpdate) Set(key string, value any) *InAppPurchaseUpdate {
+	u.ensure()
 	u.attrs[key] = value
 	return u
 }
 
 // IsEmpty reports whether any attribute change is pending.
-func (u *InAppPurchaseUpdate) IsEmpty() bool { return len(u.attrs) == 0 }
+func (u *InAppPurchaseUpdate) IsEmpty() bool { return u == nil || len(u.attrs) == 0 }
 
 // Update modifies the given IAP's attributes.
 func (s *InAppPurchasesService) Update(ctx context.Context, id string, update *InAppPurchaseUpdate) (*InAppPurchase, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "InAppPurchases.Update: id is required"}
 	}
 	if update == nil || update.IsEmpty() {
@@ -181,7 +203,7 @@ func (s *InAppPurchasesService) Update(ctx context.Context, id string, update *I
 		},
 	}
 	var doc Document[InAppPurchaseAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/inAppPurchases/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v2/inAppPurchases", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -189,9 +211,9 @@ func (s *InAppPurchasesService) Update(ctx context.Context, id string, update *I
 
 // Delete removes an in-app purchase.
 func (s *InAppPurchasesService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "InAppPurchases.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/inAppPurchases/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v2/inAppPurchases", id), nil, nil, nil)
 	return err
 }

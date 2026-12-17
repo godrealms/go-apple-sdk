@@ -2,8 +2,11 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
+	"strconv"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
+	"github.com/godrealms/go-apple-sdk/v2/jws"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
@@ -18,6 +21,26 @@ type LastTransactionsItem struct {
 	SignedRenewalInfo types.JWSRenewalInfo `json:"signedRenewalInfo"`
 	// The transaction information signed by the App Store, in JWS format.
 	SignedTransactionInfo types.JWSTransaction `json:"signedTransactionInfo"`
+}
+
+// DecodeTransaction verifies and decodes SignedTransactionInfo using jws.DefaultVerifier.
+func (item LastTransactionsItem) DecodeTransaction() (*types.JWSTransactionDecodedPayload, error) {
+	return item.SignedTransactionInfo.Decrypt()
+}
+
+// DecodeTransactionWith verifies and decodes SignedTransactionInfo using the supplied *jws.Verifier.
+func (item LastTransactionsItem) DecodeTransactionWith(v *jws.Verifier) (*types.JWSTransactionDecodedPayload, error) {
+	return item.SignedTransactionInfo.DecryptWith(v)
+}
+
+// DecodeRenewalInfo verifies and decodes SignedRenewalInfo using jws.DefaultVerifier.
+func (item LastTransactionsItem) DecodeRenewalInfo() (*types.JWSRenewalInfoDecodedPayload, error) {
+	return item.SignedRenewalInfo.Decrypt()
+}
+
+// DecodeRenewalInfoWith verifies and decodes SignedRenewalInfo using the supplied *jws.Verifier.
+func (item LastTransactionsItem) DecodeRenewalInfoWith(v *jws.Verifier) (*types.JWSRenewalInfoDecodedPayload, error) {
+	return item.SignedRenewalInfo.DecryptWith(v)
 }
 
 // SubscriptionGroupIdentifierItem
@@ -45,18 +68,34 @@ type StatusResponse struct {
 	BundleId types.BundleId `json:"bundleId"`
 }
 
-// GetAllSubscriptionStatuses
-// Get the statuses for all of a customer’s auto-renewable subscriptions in your app.
-func GetAllSubscriptionStatuses(ctx context.Context, client *Apple.Client, transactionId string) (*StatusResponse, error) {
-	client.SetService(Apple.AppStoreServerClient)
-	var result = new(StatusResponse)
+// GetAllSubscriptionStatuses gets the statuses for all of a customer's
+// auto-renewable subscriptions in your app. Optional statuses filter the
+// returned items by subscription state (e.g. types.StatusActive).
+func GetAllSubscriptionStatuses(ctx context.Context, client *Apple.Client, transactionId string, statuses ...types.Status) (*StatusResponse, error) {
+	if client == nil {
+		return nil, errors.New("GetAllSubscriptionStatuses: client is nil")
+	}
+	if isBlankID(transactionId) {
+		return nil, errors.New("GetAllSubscriptionStatuses: transactionId is required")
+	}
+	result := new(StatusResponse)
+	var query map[string]any
+	if len(statuses) > 0 {
+		vals := make([]string, 0, len(statuses))
+		for _, st := range statuses {
+			vals = append(vals, strconv.FormatInt(int64(st), 10))
+		}
+		query = map[string]any{"status": vals}
+	}
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "GET",
-		Path:   "/inApps/v1/subscriptions/{transactionId}",
-		Result: result,
+		Service:     Apple.AppStoreServerClient,
+		Ctx:         ctx,
+		Method:      "GET",
+		Path:        "/inApps/v1/subscriptions/{transactionId}",
+		Result:      result,
+		QueryParams: query,
 		Headers: map[string]string{
-			"Content-Type": "application/json",
+			"Accept": "application/json",
 		},
 		PathParams: map[string]string{
 			"transactionId": transactionId,

@@ -57,7 +57,7 @@ func applyAcronyms(s string) string {
 
 // splitPascalWords splits "SubscriptionStatusUrl" into
 // ["Subscription","Status","Url"]. A word boundary is an uppercase
-// rune that follows a lowercase rune (or is the first rune).
+// rune that follows a lowercase or digit rune (or is the first rune).
 func splitPascalWords(s string) []string {
 	if s == "" {
 		return nil
@@ -66,7 +66,7 @@ func splitPascalWords(s string) []string {
 	var out []string
 	start := 0
 	for i := 1; i < len(runes); i++ {
-		if unicode.IsUpper(runes[i]) && unicode.IsLower(runes[i-1]) {
+		if unicode.IsUpper(runes[i]) && (unicode.IsLower(runes[i-1]) || unicode.IsDigit(runes[i-1])) {
 			out = append(out, string(runes[start:i]))
 			start = i
 		}

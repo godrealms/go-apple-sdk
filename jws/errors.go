@@ -57,6 +57,9 @@ type VerificationError struct {
 
 // Error implements error. Format: "jws: <reason>[: <cause>]".
 func (e *VerificationError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
 	if e.Cause == nil {
 		return fmt.Sprintf("jws: %s", e.Reason)
 	}
@@ -65,4 +68,9 @@ func (e *VerificationError) Error() string {
 
 // Unwrap returns the wrapped cause so errors.Is and errors.As walk
 // through to it.
-func (e *VerificationError) Unwrap() error { return e.Cause }
+func (e *VerificationError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}

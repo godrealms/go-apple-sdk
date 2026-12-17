@@ -12,9 +12,5 @@ func (pt PaginationToken) GetParameter() string {
 	}
 	query := url.Values{}
 	query.Set("paginationToken", string(pt))
-	if query.Encode() != "" {
-		return "?" + query.Encode()
-	}
-	return query.Encode()
-
+	return "?" + query.Encode()
 }

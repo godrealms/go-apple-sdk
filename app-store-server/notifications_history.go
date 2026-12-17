@@ -2,8 +2,11 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
+	AppStoreNotifications "github.com/godrealms/go-apple-sdk/v2/app-store-server-notifications"
+	"github.com/godrealms/go-apple-sdk/v2/jws"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
@@ -37,6 +40,16 @@ type NotificationHistoryResponseItem struct {
 	SendAttempts []SendAttemptItem `json:"sendAttempts"`
 }
 
+// DecodePayload verifies and decodes SignedPayload using jws.DefaultVerifier.
+func (item NotificationHistoryResponseItem) DecodePayload() (*AppStoreNotifications.ResponseBodyV2DecodedPayload, error) {
+	return AppStoreNotifications.SignedPayload(item.SignedPayload).DecodedPayload()
+}
+
+// DecodePayloadWith verifies and decodes SignedPayload using the supplied *jws.Verifier.
+func (item NotificationHistoryResponseItem) DecodePayloadWith(v *jws.Verifier) (*AppStoreNotifications.ResponseBodyV2DecodedPayload, error) {
+	return AppStoreNotifications.SignedPayload(item.SignedPayload).DecodedPayloadWith(v)
+}
+
 // NotificationHistoryResponse is the App Store server's paginated notification
 // history response.
 type NotificationHistoryResponse struct {
@@ -57,8 +70,10 @@ type NotificationHistoryResponse struct {
 // parameter to fetch the next page. Pass an empty paginationToken for the
 // first page.
 func GetNotificationHistory(ctx context.Context, client *Apple.Client, request NotificationHistoryRequest, paginationToken string) (*NotificationHistoryResponse, error) {
-	var result = new(NotificationHistoryResponse)
-	client.SetService(Apple.AppStoreServerClient)
+	if client == nil {
+		return nil, errors.New("GetNotificationHistory: client is nil")
+	}
+	result := new(NotificationHistoryResponse)
 
 	query := map[string]any{}
 	if paginationToken != "" {
@@ -66,6 +81,7 @@ func GetNotificationHistory(ctx context.Context, client *Apple.Client, request N
 	}
 
 	params := Apple.RequestParams{
+		Service:     Apple.AppStoreServerClient,
 		Ctx:         ctx,
 		Method:      "POST",
 		Path:        "/inApps/v1/notifications/history",

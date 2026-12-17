@@ -28,6 +28,7 @@ type Paginator[T any] struct {
 	started  bool
 	done     bool
 	nextURL  string
+	visited  map[string]struct{}
 	lastPage *Page[T]
 	lastErr  error
 }
@@ -50,30 +51,58 @@ func newPaginator[T any](svc *Service, path string, query *Query) *Paginator[T] 
 	}
 }
 
+// newErrorPaginator returns an already-terminated paginator carrying err,
+// used when a caller passes an empty parent resource ID to a ListFor*Iterator.
+func newErrorPaginator[T any](err error) *Paginator[T] {
+	return &Paginator[T]{
+		done:    true,
+		lastErr: err,
+	}
+}
+
 // Next fetches the next page. It returns true if a page was fetched and
 // is available via [Paginator.Page], false when there are no more pages
 // or an error occurred. Call [Paginator.Err] after Next returns false
 // to distinguish end-of-iteration from failure.
 func (p *Paginator[T]) Next(ctx context.Context) bool {
-	if p.done || p.lastErr != nil {
+	if p == nil || p.done || p.lastErr != nil {
 		return false
 	}
-	var doc Document[T]
+	if p.svc == nil {
+		p.done = true
+		p.lastErr = &ClientError{Message: "paginator has nil service"}
+		return false
+	}
+	if p.visited == nil {
+		p.visited = make(map[string]struct{})
+	}
+	var (
+		doc         Document[T]
+		targetPath  string
+		targetQuery *Query
+	)
 	if !p.started {
 		p.started = true
-		if err := p.svc.do(ctx, "GET", p.firstURL, p.query, nil, &doc); err != nil {
-			p.lastErr = err
-			return false
-		}
+		targetPath = p.firstURL
+		targetQuery = p.query
 	} else {
 		if p.nextURL == "" {
 			p.done = true
 			return false
 		}
-		if err := p.svc.do(ctx, "GET", p.nextURL, nil, nil, &doc); err != nil {
-			p.lastErr = err
+		targetPath = p.nextURL
+	}
+	if canonicalURL, err := p.svc.resolveURL(targetPath, targetQuery); err == nil {
+		if _, seen := p.visited[canonicalURL]; seen {
+			p.done = true
+			p.lastErr = &ClientError{Message: "pagination loop detected: repeated next URL " + canonicalURL}
 			return false
 		}
+		p.visited[canonicalURL] = struct{}{}
+	}
+	if err := p.svc.do(ctx, "GET", targetPath, targetQuery, nil, &doc); err != nil {
+		p.lastErr = err
+		return false
 	}
 	collection, err := doc.AsCollection()
 	if err != nil {
@@ -99,15 +128,28 @@ func (p *Paginator[T]) Next(ctx context.Context) bool {
 // Page returns the most recently fetched page. Only valid after a
 // successful call to [Paginator.Next]. Returns nil before the first
 // successful call.
-func (p *Paginator[T]) Page() *Page[T] { return p.lastPage }
+func (p *Paginator[T]) Page() *Page[T] {
+	if p == nil {
+		return nil
+	}
+	return p.lastPage
+}
 
 // Err returns the error that stopped iteration, if any.
-func (p *Paginator[T]) Err() error { return p.lastErr }
+func (p *Paginator[T]) Err() error {
+	if p == nil {
+		return nil
+	}
+	return p.lastErr
+}
 
 // All consumes the paginator and returns every resource across all pages
 // in a single slice. It is a convenience for callers that know their
 // result set is small enough to fit comfortably in memory.
 func (p *Paginator[T]) All(ctx context.Context) ([]Resource[T], error) {
+	if p == nil {
+		return nil, &ClientError{Message: "paginator is nil"}
+	}
 	var out []Resource[T]
 	for p.Next(ctx) {
 		out = append(out, p.lastPage.Data...)

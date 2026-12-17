@@ -35,11 +35,11 @@ type ListAppScreenshotSetsResponse struct {
 // ListForLocalization returns every screenshot set attached to a given
 // version localization.
 func (s *AppScreenshotSetsService) ListForLocalization(ctx context.Context, localizationID string, query *Query) (*ListAppScreenshotSetsResponse, error) {
-	if localizationID == "" {
+	if isBlank(localizationID) {
 		return nil, &ClientError{Message: "AppScreenshotSets.ListForLocalization: localizationID is required"}
 	}
 	var doc Document[AppScreenshotSetAttributes]
-	path := "/v1/appStoreVersionLocalizations/" + localizationID + "/appScreenshotSets"
+	path := buildPath("/v1/appStoreVersionLocalizations", localizationID, "appScreenshotSets")
 	if err := s.svc.do(ctx, "GET", path, query, nil, &doc); err != nil {
 		return nil, err
 	}
@@ -50,13 +50,29 @@ func (s *AppScreenshotSetsService) ListForLocalization(ctx context.Context, loca
 	return &ListAppScreenshotSetsResponse{Data: data, Included: doc.Included, Links: doc.Links}, nil
 }
 
+// ListForLocalizationIterator returns a paginator over screenshot sets attached to localizationID.
+func (s *AppScreenshotSetsService) ListForLocalizationIterator(localizationID string, query *Query) *Paginator[AppScreenshotSetAttributes] {
+	if isBlank(localizationID) {
+		return newErrorPaginator[AppScreenshotSetAttributes](&ClientError{Message: "AppScreenshotSets.ListForLocalizationIterator: localizationID is required"})
+	}
+	return newPaginator[AppScreenshotSetAttributes](s.svc, buildPath("/v1/appStoreVersionLocalizations", localizationID, "appScreenshotSets"), query)
+}
+
+// ListForLocalizationAll fetches every screenshot set attached to localizationID.
+func (s *AppScreenshotSetsService) ListForLocalizationAll(ctx context.Context, localizationID string, query *Query) ([]AppScreenshotSet, error) {
+	if isBlank(localizationID) {
+		return nil, &ClientError{Message: "AppScreenshotSets.ListForLocalizationAll: localizationID is required"}
+	}
+	return s.ListForLocalizationIterator(localizationID, query).All(ctx)
+}
+
 // Get fetches a single screenshot set by resource id.
 func (s *AppScreenshotSetsService) Get(ctx context.Context, id string, query *Query) (*AppScreenshotSet, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "AppScreenshotSets.Get: id is required"}
 	}
 	var doc Document[AppScreenshotSetAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/appScreenshotSets/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/appScreenshotSets", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -72,7 +88,7 @@ type CreateAppScreenshotSetRequest struct {
 // localization. Returns the empty set — upload screenshots via
 // [AppScreenshotsService.Reserve].
 func (s *AppScreenshotSetsService) Create(ctx context.Context, req CreateAppScreenshotSetRequest) (*AppScreenshotSet, error) {
-	if req.LocalizationID == "" || req.ScreenshotDisplayType == "" {
+	if isBlank(req.LocalizationID) || isBlank(req.ScreenshotDisplayType) {
 		return nil, &ClientError{Message: "AppScreenshotSets.Create: LocalizationID and ScreenshotDisplayType are required"}
 	}
 	body := map[string]any{
@@ -97,9 +113,9 @@ func (s *AppScreenshotSetsService) Create(ctx context.Context, req CreateAppScre
 
 // Delete removes a screenshot set (and every screenshot inside it).
 func (s *AppScreenshotSetsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "AppScreenshotSets.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/appScreenshotSets/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/appScreenshotSets", id), nil, nil, nil)
 	return err
 }

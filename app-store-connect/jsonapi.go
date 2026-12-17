@@ -1,6 +1,9 @@
 package AppStoreConnect
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // Document is the top-level JSON:API response envelope.
 // It is generic over the primary data attribute type T.
@@ -21,15 +24,19 @@ type Document[T any] struct {
 // AsResource decodes Data as a single Resource[T].
 // Returns an error if Data is absent or is an array.
 func (d *Document[T]) AsResource() (*Resource[T], error) {
-	if len(d.Data) == 0 || string(d.Data) == "null" {
+	if d == nil {
+		return nil, &ClientError{Message: "document is nil"}
+	}
+	trimmed := bytes.TrimSpace(d.Data)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return nil, &ClientError{Message: "document has no data"}
 	}
-	if d.Data[0] == '[' {
+	if trimmed[0] == '[' {
 		return nil, &ClientError{Message: "document data is a collection, not a single resource"}
 	}
 	var r Resource[T]
-	if err := json.Unmarshal(d.Data, &r); err != nil {
-		return nil, err
+	if err := json.Unmarshal(trimmed, &r); err != nil {
+		return nil, &ClientError{Message: "decode resource data", Cause: err}
 	}
 	return &r, nil
 }
@@ -37,15 +44,19 @@ func (d *Document[T]) AsResource() (*Resource[T], error) {
 // AsCollection decodes Data as a slice of Resource[T].
 // Returns an error if Data is absent or is an object.
 func (d *Document[T]) AsCollection() ([]Resource[T], error) {
-	if len(d.Data) == 0 || string(d.Data) == "null" {
+	if d == nil {
 		return nil, nil
 	}
-	if d.Data[0] != '[' {
+	trimmed := bytes.TrimSpace(d.Data)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return nil, nil
+	}
+	if trimmed[0] != '[' {
 		return nil, &ClientError{Message: "document data is a single resource, not a collection"}
 	}
 	var rs []Resource[T]
-	if err := json.Unmarshal(d.Data, &rs); err != nil {
-		return nil, err
+	if err := json.Unmarshal(trimmed, &rs); err != nil {
+		return nil, &ClientError{Message: "decode collection data", Cause: err}
 	}
 	return rs, nil
 }
@@ -85,15 +96,16 @@ type Relationship struct {
 // addressable in Go, so a pointer receiver would force an intermediate
 // variable on every call.
 func (r Relationship) AsOne() (*ResourceIdentifier, error) {
-	if len(r.Data) == 0 || string(r.Data) == "null" {
+	trimmed := bytes.TrimSpace(r.Data)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return nil, nil
 	}
-	if r.Data[0] == '[' {
+	if trimmed[0] == '[' {
 		return nil, &ClientError{Message: "relationship data is a collection, not a single identifier"}
 	}
 	var id ResourceIdentifier
-	if err := json.Unmarshal(r.Data, &id); err != nil {
-		return nil, err
+	if err := json.Unmarshal(trimmed, &id); err != nil {
+		return nil, &ClientError{Message: "decode relationship identifier", Cause: err}
 	}
 	return &id, nil
 }
@@ -102,15 +114,16 @@ func (r Relationship) AsOne() (*ResourceIdentifier, error) {
 // Returns (nil, nil) if the relationship has no linkage data.
 // Uses a value receiver for the same reason as [Relationship.AsOne].
 func (r Relationship) AsMany() ([]ResourceIdentifier, error) {
-	if len(r.Data) == 0 || string(r.Data) == "null" {
+	trimmed := bytes.TrimSpace(r.Data)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return nil, nil
 	}
-	if r.Data[0] != '[' {
+	if trimmed[0] != '[' {
 		return nil, &ClientError{Message: "relationship data is a single identifier, not a collection"}
 	}
 	var ids []ResourceIdentifier
-	if err := json.Unmarshal(r.Data, &ids); err != nil {
-		return nil, err
+	if err := json.Unmarshal(trimmed, &ids); err != nil {
+		return nil, &ClientError{Message: "decode relationship identifiers", Cause: err}
 	}
 	return ids, nil
 }

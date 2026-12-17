@@ -34,9 +34,11 @@ type Chain struct {
 type Opt func(*config)
 
 type config struct {
-	leafOIDs      []asn1.ObjectIdentifier
-	leafNotBefore time.Time
-	leafNotAfter  time.Time
+	leafOIDs         []asn1.ObjectIdentifier
+	intermediateOIDs []asn1.ObjectIdentifier
+	leafExtKeyUsages []x509.ExtKeyUsage
+	leafNotBefore    time.Time
+	leafNotAfter     time.Time
 }
 
 // WithLeafOIDs adds the given OIDs as custom X.509 extensions on
@@ -44,6 +46,17 @@ type config struct {
 // which matches how Apple writes its receipt-signing OID extension.
 func WithLeafOIDs(oids ...asn1.ObjectIdentifier) Opt {
 	return func(c *config) { c.leafOIDs = oids }
+}
+
+// WithIntermediateOIDs overrides the custom X.509 extension OIDs
+// stamped onto the intermediate CA certificate.
+func WithIntermediateOIDs(oids ...asn1.ObjectIdentifier) Opt {
+	return func(c *config) { c.intermediateOIDs = oids }
+}
+
+// WithLeafExtKeyUsages sets Extended Key Usage values on the leaf cert.
+func WithLeafExtKeyUsages(usages ...x509.ExtKeyUsage) Opt {
+	return func(c *config) { c.leafExtKeyUsages = usages }
 }
 
 // WithLeafNotBefore overrides the leaf cert's NotBefore.
@@ -63,14 +76,19 @@ func WithLeafNotAfter(t time.Time) Opt {
 // failure path should override with WithLeafOIDs.
 var appleReceiptSigningOID = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}
 
+// appleWWDRIntermediateOID is the default WWDR marker OID stamped
+// on the test intermediate CA certificate.
+var appleWWDRIntermediateOID = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}
+
 // New builds a fresh root → intermediate → leaf chain. All keys
 // and certs live in process memory only; nothing touches disk.
 func New(t *testing.T, opts ...Opt) *Chain {
 	t.Helper()
 	cfg := &config{
-		leafOIDs:      []asn1.ObjectIdentifier{appleReceiptSigningOID},
-		leafNotBefore: time.Now().Add(-time.Hour),
-		leafNotAfter:  time.Now().Add(24 * time.Hour),
+		leafOIDs:         []asn1.ObjectIdentifier{appleReceiptSigningOID},
+		intermediateOIDs: []asn1.ObjectIdentifier{appleWWDRIntermediateOID},
+		leafNotBefore:    time.Now().Add(-time.Hour),
+		leafNotAfter:     time.Now().Add(24 * time.Hour),
 	}
 	for _, opt := range opts {
 		opt(cfg)
@@ -82,8 +100,8 @@ func New(t *testing.T, opts ...Opt) *Chain {
 	rootTpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "test root"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		NotBefore:             time.Now().Add(-3650 * 24 * time.Hour),
+		NotAfter:              time.Now().Add(3650 * 24 * time.Hour),
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
@@ -96,14 +114,23 @@ func New(t *testing.T, opts ...Opt) *Chain {
 	// Intermediate: P-256, signed by root.
 	intKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(t, err, "generate intermediate key")
+	var intExtras []pkix.Extension
+	for _, oid := range cfg.intermediateOIDs {
+		intExtras = append(intExtras, pkix.Extension{
+			Id:       oid,
+			Critical: false,
+			Value:    []byte{0x05, 0x00},
+		})
+	}
 	intTpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(2),
 		Subject:               pkix.Name{CommonName: "test intermediate"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		NotBefore:             time.Now().Add(-3650 * 24 * time.Hour),
+		NotAfter:              time.Now().Add(3650 * 24 * time.Hour),
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
+		ExtraExtensions:       intExtras,
 	}
 	intDER, err := x509.CreateCertificate(rand.Reader, intTpl, root, &intKey.PublicKey, rootKey)
 	must(t, err, "create intermediate cert")
@@ -128,6 +155,7 @@ func New(t *testing.T, opts ...Opt) *Chain {
 		NotBefore:       cfg.leafNotBefore,
 		NotAfter:        cfg.leafNotAfter,
 		KeyUsage:        x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:     cfg.leafExtKeyUsages,
 		ExtraExtensions: extras,
 	}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leafTpl, intermediate, &leafKey.PublicKey, intKey)

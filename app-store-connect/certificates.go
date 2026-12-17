@@ -27,7 +27,9 @@ type CertificateAttributes struct {
 	Platform           string     `json:"platform,omitempty"`
 	ExpirationDate     *time.Time `json:"expirationDate,omitempty"`
 	CertificateContent string     `json:"certificateContent,omitempty"` // base64 DER
-	CsrContent         string     `json:"csrContent,omitempty"`
+	Activated          *bool      `json:"activated,omitempty"`
+	// Deprecated: csrContent is write-only on CertificateCreateRequest and omitted on Certificate responses in OpenAPI 4.3.
+	CsrContent string `json:"csrContent,omitempty"`
 }
 
 // ListCertificatesResponse is the decoded response for [CertificatesService.List].
@@ -55,13 +57,18 @@ func (s *CertificatesService) ListIterator(query *Query) *Paginator[CertificateA
 	return newPaginator[CertificateAttributes](s.svc, "/v1/certificates", query)
 }
 
+// ListAll fetches every page of certificates matching query.
+func (s *CertificatesService) ListAll(ctx context.Context, query *Query) ([]Certificate, error) {
+	return s.ListIterator(query).All(ctx)
+}
+
 // Get fetches a single certificate by resource id.
 func (s *CertificatesService) Get(ctx context.Context, id string, query *Query) (*Certificate, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Certificates.Get: id is required"}
 	}
 	var doc Document[CertificateAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/certificates/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/certificates", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -80,7 +87,7 @@ type CreateCertificateRequest struct {
 // Create submits a CSR and returns the issued certificate.
 // See https://developer.apple.com/documentation/appstoreconnectapi/create_a_certificate
 func (s *CertificatesService) Create(ctx context.Context, req CreateCertificateRequest) (*Certificate, error) {
-	if req.CSRContent == "" || req.CertificateType == "" {
+	if isBlank(req.CSRContent) || isBlank(req.CertificateType) {
 		return nil, &ClientError{Message: "Certificates.Create: CSRContent and CertificateType are required"}
 	}
 	body := map[string]any{
@@ -103,9 +110,9 @@ func (s *CertificatesService) Create(ctx context.Context, req CreateCertificateR
 // revoked the certificate's signatures continue to be valid but it
 // can no longer be used for new signing operations.
 func (s *CertificatesService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "Certificates.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/certificates/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/certificates", id), nil, nil, nil)
 	return err
 }

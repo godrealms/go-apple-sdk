@@ -23,15 +23,18 @@ type Build = Resource[BuildAttributes]
 //
 // Reference: https://developer.apple.com/documentation/appstoreconnectapi/build/attributes
 type BuildAttributes struct {
-	Version                 string     `json:"version,omitempty"`
-	UploadedDate            *time.Time `json:"uploadedDate,omitempty"`
-	ExpirationDate          *time.Time `json:"expirationDate,omitempty"`
-	Expired                 *bool      `json:"expired,omitempty"`
-	MinOsVersion            string     `json:"minOsVersion,omitempty"`
-	ProcessingState         string     `json:"processingState,omitempty"`
-	BuildAudienceType       string     `json:"buildAudienceType,omitempty"`
-	UsesNonExemptEncryption *bool      `json:"usesNonExemptEncryption,omitempty"`
-	IconAssetToken          any        `json:"iconAssetToken,omitempty"`
+	Version                    string     `json:"version,omitempty"`
+	UploadedDate               *time.Time `json:"uploadedDate,omitempty"`
+	ExpirationDate             *time.Time `json:"expirationDate,omitempty"`
+	Expired                    *bool      `json:"expired,omitempty"`
+	MinOsVersion               string     `json:"minOsVersion,omitempty"`
+	LsMinimumSystemVersion     string     `json:"lsMinimumSystemVersion,omitempty"`
+	ComputedMinMacOsVersion    string     `json:"computedMinMacOsVersion,omitempty"`
+	ComputedMinVisionOsVersion string     `json:"computedMinVisionOsVersion,omitempty"`
+	ProcessingState            string     `json:"processingState,omitempty"`
+	BuildAudienceType          string     `json:"buildAudienceType,omitempty"`
+	UsesNonExemptEncryption    *bool      `json:"usesNonExemptEncryption,omitempty"`
+	IconAssetToken             any        `json:"iconAssetToken,omitempty"`
 }
 
 // ListBuildsResponse is the decoded response for [BuildsService.List].
@@ -69,11 +72,11 @@ func (s *BuildsService) ListAll(ctx context.Context, query *Query) ([]Build, err
 // Get fetches a single build by id.
 // See https://developer.apple.com/documentation/appstoreconnectapi/read_build_information
 func (s *BuildsService) Get(ctx context.Context, id string, query *Query) (*Build, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Builds.Get: id is required"}
 	}
 	var doc Document[BuildAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/builds/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/builds", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -89,9 +92,16 @@ type BuildUpdate struct {
 // NewBuildUpdate returns an empty [BuildUpdate].
 func NewBuildUpdate() *BuildUpdate { return &BuildUpdate{attrs: make(map[string]any)} }
 
+func (u *BuildUpdate) ensure() {
+	if u.attrs == nil {
+		u.attrs = make(map[string]any)
+	}
+}
+
 // Expired marks the build as expired, blocking further TestFlight
 // installs.
 func (u *BuildUpdate) Expired(v bool) *BuildUpdate {
+	u.ensure()
 	u.attrs["expired"] = v
 	return u
 }
@@ -99,23 +109,25 @@ func (u *BuildUpdate) Expired(v bool) *BuildUpdate {
 // UsesNonExemptEncryption toggles the ITSAppUsesNonExemptEncryption
 // declaration for the build.
 func (u *BuildUpdate) UsesNonExemptEncryption(v bool) *BuildUpdate {
+	u.ensure()
 	u.attrs["usesNonExemptEncryption"] = v
 	return u
 }
 
 // Set applies an arbitrary attribute key/value pair.
 func (u *BuildUpdate) Set(key string, value any) *BuildUpdate {
+	u.ensure()
 	u.attrs[key] = value
 	return u
 }
 
 // IsEmpty reports whether any attribute change is pending.
-func (u *BuildUpdate) IsEmpty() bool { return len(u.attrs) == 0 }
+func (u *BuildUpdate) IsEmpty() bool { return u == nil || len(u.attrs) == 0 }
 
 // Update modifies the mutable fields on the given build.
 // See https://developer.apple.com/documentation/appstoreconnectapi/modify_a_build
 func (s *BuildsService) Update(ctx context.Context, id string, update *BuildUpdate) (*Build, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Builds.Update: id is required"}
 	}
 	if update == nil || update.IsEmpty() {
@@ -129,7 +141,7 @@ func (s *BuildsService) Update(ctx context.Context, id string, update *BuildUpda
 		},
 	}
 	var doc Document[BuildAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/builds/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/builds", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()

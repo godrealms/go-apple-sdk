@@ -46,6 +46,9 @@ type APIError struct {
 
 // Error implements the error interface.
 func (e *APIError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "app store connect: HTTP %d", e.StatusCode)
 	if len(e.Errors) == 0 {
@@ -78,6 +81,9 @@ func (e *APIError) Error() string {
 
 // HasCode reports whether any of the underlying errors has the given code.
 func (e *APIError) HasCode(code string) bool {
+	if e == nil {
+		return false
+	}
 	for _, err := range e.Errors {
 		if err.Code == code {
 			return true
@@ -96,13 +102,21 @@ type ClientError struct {
 }
 
 func (e *ClientError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
 	if e.Cause != nil {
 		return fmt.Sprintf("app store connect: %s: %v", e.Message, e.Cause)
 	}
 	return "app store connect: " + e.Message
 }
 
-func (e *ClientError) Unwrap() error { return e.Cause }
+func (e *ClientError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
 
 // parseErrorBody attempts to decode body as a JSON:API error document.
 // If decoding fails or the body contains no errors, it returns an APIError

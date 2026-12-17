@@ -2,8 +2,10 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
+	"github.com/godrealms/go-apple-sdk/v2/jws"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
@@ -14,17 +16,36 @@ type OrderLookupResponse struct {
 	SignedTransactions []types.JWSTransaction `json:"signedTransactions"`
 }
 
+// DecodeTransactions verifies and decodes every JWS in SignedTransactions using jws.DefaultVerifier.
+func (r *OrderLookupResponse) DecodeTransactions() ([]*types.JWSTransactionDecodedPayload, error) {
+	return r.DecodeTransactionsWith(jws.DefaultVerifier())
+}
+
+// DecodeTransactionsWith verifies and decodes every JWS in SignedTransactions using the supplied *jws.Verifier.
+func (r *OrderLookupResponse) DecodeTransactionsWith(v *jws.Verifier) ([]*types.JWSTransactionDecodedPayload, error) {
+	if r == nil {
+		return nil, errors.New("OrderLookupResponse is nil")
+	}
+	return decodeJWSTransactions(r.SignedTransactions, v)
+}
+
 // LookUpOrderID Get a customer’s in-app purchases from a receipt using the order ID.
 func LookUpOrderID(ctx context.Context, client *Apple.Client, orderId string) (*OrderLookupResponse, error) {
-	client.SetService(Apple.AppStoreServerClient)
-	var result = new(OrderLookupResponse)
+	if client == nil {
+		return nil, errors.New("LookUpOrderID: client is nil")
+	}
+	if isBlankID(orderId) {
+		return nil, errors.New("LookUpOrderID: orderId is required")
+	}
+	result := new(OrderLookupResponse)
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "GET",
-		Path:   "/inApps/v1/lookup/{orderId}",
-		Result: result,
+		Service: Apple.AppStoreServerClient,
+		Ctx:     ctx,
+		Method:  "GET",
+		Path:    "/inApps/v1/lookup/{orderId}",
+		Result:  result,
 		Headers: map[string]string{
-			"Content-Type": "application/json",
+			"Accept": "application/json",
 		},
 		PathParams: map[string]string{
 			"orderId": orderId,

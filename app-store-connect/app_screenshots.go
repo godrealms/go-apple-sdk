@@ -5,9 +5,10 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 )
 
 // AppScreenshotsService manages /v1/appScreenshots — Apple's per-image
@@ -93,10 +94,51 @@ type ReserveAppScreenshotRequest struct {
 	FileSize        int64  // required — total byte length of the source file
 }
 
+// ListAppScreenshotsResponse is the decoded response for
+// [AppScreenshotsService.ListForSet].
+type ListAppScreenshotsResponse struct {
+	Data     []AppScreenshot `json:"data"`
+	Included []Resource[any] `json:"included,omitempty"`
+	Links    *Links          `json:"links,omitempty"`
+}
+
+// ListForSet returns a page of screenshots belonging to screenshotSetID.
+func (s *AppScreenshotsService) ListForSet(ctx context.Context, screenshotSetID string, query *Query) (*ListAppScreenshotsResponse, error) {
+	if isBlank(screenshotSetID) {
+		return nil, &ClientError{Message: "AppScreenshots.ListForSet: screenshotSetID is required"}
+	}
+	var doc Document[AppScreenshotAttributes]
+	path := buildPath("/v1/appScreenshotSets", screenshotSetID, "appScreenshots")
+	if err := s.svc.do(ctx, "GET", path, query, nil, &doc); err != nil {
+		return nil, err
+	}
+	data, err := doc.AsCollection()
+	if err != nil {
+		return nil, err
+	}
+	return &ListAppScreenshotsResponse{Data: data, Included: doc.Included, Links: doc.Links}, nil
+}
+
+// ListForSetIterator returns a paginator over screenshots in screenshotSetID.
+func (s *AppScreenshotsService) ListForSetIterator(screenshotSetID string, query *Query) *Paginator[AppScreenshotAttributes] {
+	if isBlank(screenshotSetID) {
+		return newErrorPaginator[AppScreenshotAttributes](&ClientError{Message: "AppScreenshots.ListForSetIterator: screenshotSetID is required"})
+	}
+	return newPaginator[AppScreenshotAttributes](s.svc, buildPath("/v1/appScreenshotSets", screenshotSetID, "appScreenshots"), query)
+}
+
+// ListForSetAll fetches every screenshot in screenshotSetID across all pages.
+func (s *AppScreenshotsService) ListForSetAll(ctx context.Context, screenshotSetID string, query *Query) ([]AppScreenshot, error) {
+	if isBlank(screenshotSetID) {
+		return nil, &ClientError{Message: "AppScreenshots.ListForSetAll: screenshotSetID is required"}
+	}
+	return s.ListForSetIterator(screenshotSetID, query).All(ctx)
+}
+
 // Reserve is the first step of the upload flow. Apple responds with
 // the created appScreenshots resource plus its uploadOperations array.
 func (s *AppScreenshotsService) Reserve(ctx context.Context, req ReserveAppScreenshotRequest) (*AppScreenshot, error) {
-	if req.ScreenshotSetID == "" || req.FileName == "" || req.FileSize <= 0 {
+	if isBlank(req.ScreenshotSetID) || isBlank(req.FileName) || req.FileSize <= 0 {
 		return nil, &ClientError{Message: "AppScreenshots.Reserve: ScreenshotSetID, FileName, and positive FileSize are required"}
 	}
 	body := map[string]any{
@@ -122,11 +164,11 @@ func (s *AppScreenshotsService) Reserve(ctx context.Context, req ReserveAppScree
 
 // Get fetches a single screenshot by resource id.
 func (s *AppScreenshotsService) Get(ctx context.Context, id string, query *Query) (*AppScreenshot, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "AppScreenshots.Get: id is required"}
 	}
 	var doc Document[AppScreenshotAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/appScreenshots/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/appScreenshots", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -140,17 +182,32 @@ func (s *AppScreenshotsService) Get(ctx context.Context, id string, query *Query
 // The source slice must be at least long enough to cover the greatest
 // offset+length pair Apple asked for.
 func (s *AppScreenshotsService) ExecuteUploadOperations(ctx context.Context, ops []UploadOperation, source []byte) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if len(ops) == 0 {
 		return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: no upload operations"}
 	}
 	for i, op := range ops {
-		if op.Offset < 0 || op.Length <= 0 || op.Offset+op.Length > int64(len(source)) {
+		srcLen := int64(len(source))
+		if op.Offset < 0 || op.Length <= 0 || op.Offset > srcLen || op.Length > srcLen-op.Offset {
 			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: upload operation out of bounds"}
 		}
 		slice := source[op.Offset : op.Offset+op.Length]
 		method := op.Method
 		if method == "" {
 			method = "PUT"
+		}
+		opURL, err := url.Parse(op.URL)
+		if err != nil || opURL.Host == "" {
+			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: invalid upload URL", Cause: err}
+		}
+		svcIsHTTPS := strings.HasPrefix(strings.ToLower(s.svc.baseURL), "https://")
+		if svcIsHTTPS && !strings.EqualFold(opURL.Scheme, "https") {
+			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: upload URL must use https"}
+		}
+		if !strings.EqualFold(opURL.Scheme, "https") && !strings.EqualFold(opURL.Scheme, "http") {
+			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: unsupported upload URL scheme"}
 		}
 		req, err := http.NewRequestWithContext(ctx, method, op.URL, bytes.NewReader(slice))
 		if err != nil {
@@ -166,7 +223,11 @@ func (s *AppScreenshotsService) ExecuteUploadOperations(ctx context.Context, ops
 		if err != nil {
 			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: execute upload", Cause: err}
 		}
-		body, readErr := io.ReadAll(resp.Body)
+		uploadRespLimit := s.svc.maxResponseBytes
+		if uploadRespLimit <= 0 {
+			uploadRespLimit = defaultMaxJSONResponseBytes
+		}
+		body, readErr := readBounded(resp.Body, uploadRespLimit)
 		resp.Body.Close()
 		if readErr != nil {
 			return &ClientError{Message: "AppScreenshots.ExecuteUploadOperations: read upload response", Cause: readErr}
@@ -176,6 +237,7 @@ func (s *AppScreenshotsService) ExecuteUploadOperations(ctx context.Context, ops
 				Message: "AppScreenshots.ExecuteUploadOperations: upload rejected",
 				Cause: &APIError{
 					StatusCode: resp.StatusCode,
+					RawBody:    body,
 					Errors: []Error{{
 						Status: resp.Status,
 						Title:  "upload operation " + strconv.Itoa(i) + " failed",
@@ -192,10 +254,10 @@ func (s *AppScreenshotsService) ExecuteUploadOperations(ctx context.Context, ops
 // reservation as complete by setting uploaded=true and attaching the
 // MD5 checksum of the full source file so Apple can verify integrity.
 func (s *AppScreenshotsService) Commit(ctx context.Context, id string, checksum string) (*AppScreenshot, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "AppScreenshots.Commit: id is required"}
 	}
-	if checksum == "" {
+	if isBlank(checksum) {
 		return nil, &ClientError{Message: "AppScreenshots.Commit: checksum is required"}
 	}
 	body := map[string]any{
@@ -209,7 +271,7 @@ func (s *AppScreenshotsService) Commit(ctx context.Context, id string, checksum 
 		},
 	}
 	var doc Document[AppScreenshotAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/appScreenshots/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/appScreenshots", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -217,10 +279,10 @@ func (s *AppScreenshotsService) Commit(ctx context.Context, id string, checksum 
 
 // Delete removes a screenshot by resource id.
 func (s *AppScreenshotsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "AppScreenshots.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/appScreenshots/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/appScreenshots", id), nil, nil, nil)
 	return err
 }
 
@@ -232,7 +294,7 @@ func (s *AppScreenshotsService) Delete(ctx context.Context, id string) error {
 // leaves the reservation in a "pending" state; callers may want to
 // Delete the returned id to clean up.
 func (s *AppScreenshotsService) Upload(ctx context.Context, screenshotSetID, fileName string, data []byte) (*AppScreenshot, error) {
-	if screenshotSetID == "" || fileName == "" {
+	if isBlank(screenshotSetID) || isBlank(fileName) {
 		return nil, &ClientError{Message: "AppScreenshots.Upload: screenshotSetID and fileName are required"}
 	}
 	if len(data) == 0 {
@@ -250,5 +312,9 @@ func (s *AppScreenshotsService) Upload(ctx context.Context, screenshotSetID, fil
 		return reservation, err
 	}
 	sum := md5.Sum(data)
-	return s.Commit(ctx, reservation.Id, hex.EncodeToString(sum[:]))
+	committed, err := s.Commit(ctx, reservation.Id, hex.EncodeToString(sum[:]))
+	if err != nil {
+		return reservation, err
+	}
+	return committed, nil
 }

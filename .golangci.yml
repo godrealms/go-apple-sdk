@@ -48,15 +48,12 @@ linters:
     rules:
       - linters:
           - revive
-          - staticcheck
         path: app-store-server/
       - linters:
           - revive
-          - staticcheck
         path: app-store-server-notifications/
       - linters:
           - revive
-          - staticcheck
         path: types/
       - linters:
           - revive

@@ -55,13 +55,18 @@ func (s *ProfilesService) ListIterator(query *Query) *Paginator[ProfileAttribute
 	return newPaginator[ProfileAttributes](s.svc, "/v1/profiles", query)
 }
 
+// ListAll fetches every page of profiles matching query.
+func (s *ProfilesService) ListAll(ctx context.Context, query *Query) ([]Profile, error) {
+	return s.ListIterator(query).All(ctx)
+}
+
 // Get fetches a single profile by resource id.
 func (s *ProfilesService) Get(ctx context.Context, id string, query *Query) (*Profile, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Profiles.Get: id is required"}
 	}
 	var doc Document[ProfileAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/profiles/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/profiles", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -82,11 +87,14 @@ type CreateProfileRequest struct {
 // Create registers a new provisioning profile.
 // See https://developer.apple.com/documentation/appstoreconnectapi/create_a_profile
 func (s *ProfilesService) Create(ctx context.Context, req CreateProfileRequest) (*Profile, error) {
-	if req.Name == "" || req.ProfileType == "" || req.BundleID == "" {
+	if isBlank(req.Name) || isBlank(req.ProfileType) || isBlank(req.BundleID) {
 		return nil, &ClientError{Message: "Profiles.Create: Name, ProfileType, and BundleID are required"}
 	}
-	if len(req.CertificateIDs) == 0 {
-		return nil, &ClientError{Message: "Profiles.Create: at least one CertificateID is required"}
+	if len(req.CertificateIDs) == 0 || hasEmptyID(req.CertificateIDs) {
+		return nil, &ClientError{Message: "Profiles.Create: at least one non-empty CertificateID is required"}
+	}
+	if hasEmptyID(req.DeviceIDs) {
+		return nil, &ClientError{Message: "Profiles.Create: DeviceIDs must not contain blank IDs"}
 	}
 	relationships := map[string]any{
 		"bundleId": map[string]any{
@@ -120,9 +128,9 @@ func (s *ProfilesService) Create(ctx context.Context, req CreateProfileRequest) 
 
 // Delete removes a profile by resource id.
 func (s *ProfilesService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "Profiles.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/profiles/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/profiles", id), nil, nil, nil)
 	return err
 }

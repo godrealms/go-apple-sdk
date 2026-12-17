@@ -54,6 +54,23 @@ func (s *UserInvitationsService) ListIterator(query *Query) *Paginator[UserInvit
 	return newPaginator[UserInvitationAttributes](s.svc, "/v1/userInvitations", query)
 }
 
+// ListAll fetches every page of pending user invitations matching query.
+func (s *UserInvitationsService) ListAll(ctx context.Context, query *Query) ([]UserInvitation, error) {
+	return s.ListIterator(query).All(ctx)
+}
+
+// Get fetches a single pending user invitation by resource id.
+func (s *UserInvitationsService) Get(ctx context.Context, id string, query *Query) (*UserInvitation, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "UserInvitations.Get: id is required"}
+	}
+	var doc Document[UserInvitationAttributes]
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/userInvitations", id), query, nil, &doc); err != nil {
+		return nil, err
+	}
+	return doc.AsResource()
+}
+
 // CreateUserInvitationRequest describes a team invitation.
 // Email, FirstName, LastName, and Roles are all required.
 // Reference: https://developer.apple.com/documentation/appstoreconnectapi/create_a_user_invitation
@@ -69,11 +86,14 @@ type CreateUserInvitationRequest struct {
 
 // Create sends a team invitation to the given email.
 func (s *UserInvitationsService) Create(ctx context.Context, req CreateUserInvitationRequest) (*UserInvitation, error) {
-	if req.Email == "" || req.FirstName == "" || req.LastName == "" {
+	if isBlank(req.Email) || isBlank(req.FirstName) || isBlank(req.LastName) {
 		return nil, &ClientError{Message: "UserInvitations.Create: Email, FirstName, and LastName are required"}
 	}
-	if len(req.Roles) == 0 {
-		return nil, &ClientError{Message: "UserInvitations.Create: at least one role is required"}
+	if len(req.Roles) == 0 || hasEmptyID(req.Roles) {
+		return nil, &ClientError{Message: "UserInvitations.Create: at least one non-empty role is required"}
+	}
+	if hasEmptyID(req.VisibleAppIDs) {
+		return nil, &ClientError{Message: "UserInvitations.Create: VisibleAppIDs must not contain blank IDs"}
 	}
 	attrs := map[string]any{
 		"email":     req.Email,
@@ -108,9 +128,9 @@ func (s *UserInvitationsService) Create(ctx context.Context, req CreateUserInvit
 
 // Delete cancels a pending invitation.
 func (s *UserInvitationsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "UserInvitations.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/userInvitations/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/userInvitations", id), nil, nil, nil)
 	return err
 }

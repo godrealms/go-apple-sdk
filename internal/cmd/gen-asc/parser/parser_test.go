@@ -8,6 +8,7 @@ import (
 
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/ir"
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/skip"
+	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/spec"
 )
 
 func TestParse_MinimalFixture(t *testing.T) {
@@ -187,5 +188,137 @@ func TestOperationName_VerbCoverage(t *testing.T) {
 		if got != c.want {
 			t.Errorf("operationName(%q, %q) = %q, want %q", c.path, c.verb, got, c.want)
 		}
+	}
+}
+
+func TestParse_MultiVersionAndVendoredSpecNoMethodCollisions(t *testing.T) {
+	multiSpec := []byte(`{
+		"openapi": "3.0.1",
+		"paths": {
+			"/v1/inAppPurchases/{id}": {"get": {"deprecated": true}},
+			"/v2/inAppPurchases": {"post": {}},
+			"/v2/inAppPurchases/{id}": {"get": {}, "patch": {}, "delete": {}},
+			"/v3/appPricePoints/{id}": {"get": {}}
+		}
+	}`)
+	doc, err := Parse(multiSpec)
+	if err != nil {
+		t.Fatalf("Parse multiSpec: %v", err)
+	}
+	iap := findResource(t, doc.Resources, "inAppPurchases")
+	names := make(map[string]string)
+	for _, op := range iap.Operations {
+		if prev, dup := names[op.Name]; dup {
+			t.Fatalf("duplicate method name %q for %s and %s", op.Name, prev, op.PathTemplate)
+		}
+		names[op.Name] = op.PathTemplate
+	}
+	if names["Get"] != "/v2/inAppPurchases/{id}" || names["GetV1"] != "/v1/inAppPurchases/{id}" {
+		t.Errorf("unexpected v1/v2 disambiguation: %+v", names)
+	}
+
+	// Ensure multi-digit versions compare numerically ("v10" > "v2").
+	v10Spec := []byte(`{
+		"openapi": "3.0.1",
+		"info": {"title": "t", "version": "1"},
+		"paths": {
+			"/v2/widgets/{id}": {"get": {}},
+			"/v10/widgets/{id}": {"get": {}}
+		}
+	}`)
+	v10Doc, err := Parse(v10Spec)
+	if err != nil {
+		t.Fatalf("Parse v10Spec: %v", err)
+	}
+	widgets := findResource(t, v10Doc.Resources, "widgets")
+	wNames := make(map[string]string)
+	for _, op := range widgets.Operations {
+		wNames[op.Name] = op.PathTemplate
+	}
+	if wNames["Get"] != "/v10/widgets/{id}" || wNames["GetV2"] != "/v2/widgets/{id}" {
+		t.Errorf("numeric version comparison failed: %+v", wNames)
+	}
+	pp := findResource(t, doc.Resources, "appPricePoints")
+	if len(pp.Operations) != 1 || pp.Operations[0].Name != "Get" || pp.Operations[0].APIVersion != "v3" {
+		t.Errorf("unexpected v3 appPricePoints ops: %+v", pp.Operations)
+	}
+
+	// Verify real vendored OpenAPI 4.3 spec parses v2/v3 endpoints and produces zero intra-resource collisions.
+	realDoc, err := Parse(spec.File)
+	if err != nil {
+		t.Fatalf("Parse vendored spec: %v", err)
+	}
+	sawV2, sawV3 := false, false
+	for _, r := range realDoc.Resources {
+		seen := make(map[string]string, len(r.Operations))
+		for _, op := range r.Operations {
+			if op.APIVersion == "v2" {
+				sawV2 = true
+			}
+			if op.APIVersion == "v3" {
+				sawV3 = true
+			}
+			if prev, dup := seen[op.Name]; dup {
+				t.Errorf("resource %q duplicate method %q (%s vs %s)", r.APIName, op.Name, prev, op.PathTemplate)
+			}
+			seen[op.Name] = op.HTTPMethod + " " + op.PathTemplate
+		}
+	}
+	if !sawV2 || !sawV3 {
+		t.Errorf("expected both v2 and v3 operations in vendored spec (sawV2=%v, sawV3=%v)", sawV2, sawV3)
+	}
+
+	// All-deprecated multi-digit version collision must still prefer v10 over v2.
+	depSpec := []byte(`{
+		"openapi": "3.0.1",
+		"paths": {
+			"/v2/legacyItems/{id}": {"get": {"deprecated": true}},
+			"/v10/legacyItems/{id}": {"get": {"deprecated": true}},
+			"/v1/legacyItems/{id}/children": {"get": {}},
+			"/v1/legacyItems/{id}/children/{childId}": {"get": {}}
+		}
+	}`)
+	depDoc, err := Parse(depSpec)
+	if err != nil {
+		t.Fatalf("Parse depSpec: %v", err)
+	}
+	legacy := findResource(t, depDoc.Resources, "legacyItems")
+	lNames := make(map[string]string)
+	for _, op := range legacy.Operations {
+		if prev, dup := lNames[op.Name]; dup {
+			t.Fatalf("duplicate method %q (%s vs %s)", op.Name, prev, op.PathTemplate)
+		}
+		lNames[op.Name] = op.PathTemplate
+	}
+	if lNames["Get"] != "/v10/legacyItems/{id}" || lNames["GetV2"] != "/v2/legacyItems/{id}" {
+		t.Errorf("all-deprecated version disambiguation failed: %+v", lNames)
+	}
+
+	// Cross-bucket collision: disambiguating Get -> GetV1 must not collide with
+	// an existing sub-resource operation already named GetV1.
+	crossSpec := []byte(`{
+		"openapi": "3.0.1",
+		"paths": {
+			"/v1/widgets/{id}": {"get": {"deprecated": true}},
+			"/v2/widgets/{id}": {"get": {}},
+			"/v2/widgets/{id}/v1": {"get": {}}
+		}
+	}`)
+	crossDoc, err := Parse(crossSpec)
+	if err != nil {
+		t.Fatalf("Parse crossSpec: %v", err)
+	}
+	cw := findResource(t, crossDoc.Resources, "widgets")
+	cNames := make(map[string]string, len(cw.Operations))
+	for _, op := range cw.Operations {
+		if prev, dup := cNames[op.Name]; dup {
+			t.Fatalf("cross-bucket duplicate method %q (%s vs %s)", op.Name, prev, op.PathTemplate)
+		}
+		cNames[op.Name] = op.PathTemplate
+	}
+	if cNames["Get"] != "/v2/widgets/{id}" ||
+		cNames["GetV1"] != "/v2/widgets/{id}/v1" ||
+		cNames["GetV1_2"] != "/v1/widgets/{id}" {
+		t.Errorf("unexpected cross-bucket disambiguation: %+v", cNames)
 	}
 }

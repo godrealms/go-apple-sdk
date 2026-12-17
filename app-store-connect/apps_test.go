@@ -207,7 +207,7 @@ func TestAppsService_Update(t *testing.T) {
 
 	upd := NewAppUpdate().
 		PrimaryLocale("en-GB").
-		AvailableInNewTerritories(true).
+		StreamlinedPurchasingEnabled(true).
 		ContentRightsDeclaration("USES_THIRD_PARTY_CONTENT")
 
 	app, err := svc.Apps().Update(context.Background(), "1234567890", upd)
@@ -239,8 +239,8 @@ func TestAppsService_Update(t *testing.T) {
 	if attrs["primaryLocale"] != "en-GB" {
 		t.Errorf("attributes.primaryLocale = %v", attrs["primaryLocale"])
 	}
-	if attrs["availableInNewTerritories"] != true {
-		t.Errorf("attributes.availableInNewTerritories = %v", attrs["availableInNewTerritories"])
+	if attrs["streamlinedPurchasingEnabled"] != true {
+		t.Errorf("attributes.streamlinedPurchasingEnabled = %v", attrs["streamlinedPurchasingEnabled"])
 	}
 	if attrs["contentRightsDeclaration"] != "USES_THIRD_PARTY_CONTENT" {
 		t.Errorf("attributes.contentRightsDeclaration = %v", attrs["contentRightsDeclaration"])
@@ -279,17 +279,21 @@ func TestAppUpdate_BuilderCoverage(t *testing.T) {
 	// one. Each setter is a thin one-liner, so a smoke test here is
 	// sufficient — behavior is covered by the Update HTTP test above.
 	u := NewAppUpdate().
+		AccessibilityUrl("https://example.com/a11y").
 		PrimaryLocale("en-US").
 		BundleId("com.acme.widgets").
-		AvailableInNewTerritories(false).
+		StreamlinedPurchasingEnabled(true).
+		AvailableInNewTerritories(false). //nolint:staticcheck // SA1019: keep backwards-compat setter covered
 		ContentRightsDeclaration("DOES_NOT_USE_THIRD_PARTY_CONTENT").
 		SubscriptionStatusUrl("https://example.com/notify").
 		SubscriptionStatusUrlVersion("V2").
 		SubscriptionStatusUrlForSandbox("https://sandbox.example.com/notify").
 		SubscriptionStatusUrlVersionForSandbox("V2")
 	cases := map[string]any{
+		"accessibilityUrl":                       "https://example.com/a11y",
 		"primaryLocale":                          "en-US",
 		"bundleId":                               "com.acme.widgets",
+		"streamlinedPurchasingEnabled":           true,
 		"availableInNewTerritories":              false,
 		"contentRightsDeclaration":               "DOES_NOT_USE_THIRD_PARTY_CONTENT",
 		"subscriptionStatusUrl":                  "https://example.com/notify",

@@ -2,77 +2,94 @@ package types
 
 import "github.com/godrealms/go-apple-sdk/v2/jws"
 
-// The identifier of the product that renews at the next billing period.
-type autoRenewProductId string
+// AutoRenewProductId is the identifier of the product that renews at the next billing period.
+type AutoRenewProductId string
 
-// The renewal status for an auto-renewable subscription.
-// 0: Automatic renewal is off. The customer has turned off automatic renewal for the subscription, and it won’t renew at the end of the current subscription period.
-// 1: Automatic renewal is on. The subscription renews at the end of the current subscription period.
-type autoRenewStatus int32
+// AutoRenewStatus is the renewal status for an auto-renewable subscription.
+type AutoRenewStatus int32
 
-// An array of win-back offer identifiers that a customer is eligible to redeem, which sorts the identifiers with the best offers first.
-type eligibleWinBackOfferIds []offerIdentifier
+const (
+	AutoRenewStatusOff AutoRenewStatus = 0
+	AutoRenewStatusOn  AutoRenewStatus = 1
+)
 
-// The reason an auto-renewable subscription expired.
-// 1: The customer canceled their subscription.
-// 2: Billing error; for example, the customer’s payment information is no longer valid.
-// 3: The customer didn’t consent to an auto-renewable subscription price increase that requires customer consent, allowing the subscription to expire.
-// 4: The product wasn’t available for purchase at the time of renewal.
-// 5: The subscription expired for some other reason.
-type expirationIntent int32
+// EligibleWinBackOfferIds is an array of win-back offer identifiers that a customer is eligible to redeem.
+type EligibleWinBackOfferIds []OfferIdentifier
 
-// A Boolean value that indicates whether the App Store is attempting to automatically renew an expired subscription.
-type isInBillingRetryPeriod bool
+// ExpirationIntent is the reason an auto-renewable subscription expired.
+type ExpirationIntent int32
 
-// The status that indicates whether an auto-renewable subscription is subject to a price increase.
-// 0: The customer hasn’t yet responded to an auto-renewable subscription price increase that requires customer consent.
-// 1: The customer consented to an auto-renewable subscription price increase that requires customer consent,
-// or the App Store has notified the customer of an auto-renewable subscription price increase that doesn’t require consent.
-type priceIncreaseStatus int32
+const (
+	ExpirationIntentCustomerCancelled         ExpirationIntent = 1
+	ExpirationIntentBillingError              ExpirationIntent = 2
+	ExpirationIntentPriceIncreaseNotConsented ExpirationIntent = 3
+	ExpirationIntentProductUnavailable        ExpirationIntent = 4
+	ExpirationIntentOther                     ExpirationIntent = 5
+)
 
-// The renewal price, in milliunits, of the auto-renewable subscription that renews at the next billing period.
-type renewalPrice int64
+// IsInBillingRetryPeriod indicates whether the App Store is attempting to automatically renew an expired subscription.
+type IsInBillingRetryPeriod bool
+
+// PriceIncreaseStatus indicates whether an auto-renewable subscription is subject to a price increase.
+type PriceIncreaseStatus int32
+
+const (
+	PriceIncreaseStatusNoResponse          PriceIncreaseStatus = 0
+	PriceIncreaseStatusConsentedOrNotified PriceIncreaseStatus = 1
+)
+
+// RenewalPrice is the renewal price, in milliunits, of the auto-renewable subscription that renews at the next billing period.
+type RenewalPrice int64
 
 // JWSRenewalInfoDecodedPayload A decoded payload containing subscription renewal information for an auto-renewable subscription.
 type JWSRenewalInfoDecodedPayload struct {
+	// A UUID created at purchase time associating the subscription with a customer account.
+	AppAccountToken UUID `json:"appAccountToken,omitempty"`
+
+	// The unique identifier of the app download transaction.
+	AppTransactionId string `json:"appTransactionId,omitempty"`
+
 	// The identifier of the product that renews at the next billing period.
-	AutoRenewProductId autoRenewProductId `json:"autoRenewProductId"`
+	AutoRenewProductId AutoRenewProductId `json:"autoRenewProductId"`
 
 	// The renewal status of the auto-renewable subscription.
-	AutoRenewStatus autoRenewStatus `json:"autoRenewStatus"`
+	AutoRenewStatus AutoRenewStatus `json:"autoRenewStatus"`
 
 	// The currency code for the renewalPrice of the subscription.
-	Currency currency `json:"currency"`
+	Currency Currency `json:"currency"`
 
 	// The list of win-back offer IDs that the customer is eligible for.
-	EligibleWinBackOfferIds eligibleWinBackOfferIds `json:"eligibleWinBackOfferIds"`
+	EligibleWinBackOfferIds EligibleWinBackOfferIds `json:"eligibleWinBackOfferIds"`
 
 	// The server environment, either sandbox or production.
 	Environment Environment `json:"environment"`
 
 	// The reason the subscription expired.
-	ExpirationIntent expirationIntent `json:"expirationIntent"`
+	ExpirationIntent ExpirationIntent `json:"expirationIntent"`
 
 	// The time when the Billing Grace Period for subscription renewals expires.
 	GracePeriodExpiresDate Timestamp `json:"gracePeriodExpiresDate"`
 
 	// A Boolean value that indicates whether the App Store is attempting to automatically renew the expired subscription.
-	IsInBillingRetryPeriod isInBillingRetryPeriod `json:"isInBillingRetryPeriod"`
+	IsInBillingRetryPeriod IsInBillingRetryPeriod `json:"isInBillingRetryPeriod"`
 
 	// The payment mode of the discount offer.
-	OfferDiscountType offerDiscountType `json:"offerDiscountType"`
+	OfferDiscountType OfferDiscountType `json:"offerDiscountType"`
 
 	// The offer code or the promotional offer identifier.
-	OfferIdentifier offerIdentifier `json:"offerIdentifier"`
+	OfferIdentifier OfferIdentifier `json:"offerIdentifier"`
+
+	// The duration of the offer, formatted as an ISO 8601 duration string.
+	OfferPeriod string `json:"offerPeriod,omitempty"`
 
 	// The type of subscription offer.
-	OfferType offerType `json:"offerType"`
+	OfferType OfferType `json:"offerType"`
 
 	// The transaction identifier of the original purchase associated with this transaction.
 	OriginalTransactionId OriginalTransactionId `json:"originalTransactionId"`
 
 	// The status that indicates whether the auto-renewable subscription is subject to a price increase.
-	PriceIncreaseStatus priceIncreaseStatus `json:"priceIncreaseStatus"`
+	PriceIncreaseStatus PriceIncreaseStatus `json:"priceIncreaseStatus"`
 
 	// The product identifier of the In-App Purchase.
 	ProductId ProductId `json:"productId"`
@@ -84,7 +101,7 @@ type JWSRenewalInfoDecodedPayload struct {
 	RenewalDate Timestamp `json:"renewalDate"`
 
 	// The renewal price, in milliunits, of the auto-renewable subscription that renews at the next billing period.
-	RenewalPrice renewalPrice `json:"renewalPrice"`
+	RenewalPrice RenewalPrice `json:"renewalPrice"`
 
 	// The UNIX time, in milliseconds, that the App Store signed the JSON Web Signature (JWS) data.
 	SignedDate Timestamp `json:"signedDate"`

@@ -25,11 +25,13 @@ type BetaGroupAttributes struct {
 	IsInternalGroup                      *bool      `json:"isInternalGroup,omitempty"`
 	HasAccessToAllBuilds                 *bool      `json:"hasAccessToAllBuilds,omitempty"`
 	PublicLinkEnabled                    *bool      `json:"publicLinkEnabled,omitempty"`
+	PublicLinkId                         string     `json:"publicLinkId,omitempty"`
 	PublicLink                           string     `json:"publicLink,omitempty"`
 	PublicLinkLimitEnabled               *bool      `json:"publicLinkLimitEnabled,omitempty"`
 	PublicLinkLimit                      *int       `json:"publicLinkLimit,omitempty"`
 	FeedbackEnabled                      *bool      `json:"feedbackEnabled,omitempty"`
 	IosBuildsAvailableForAppleSiliconMac *bool      `json:"iosBuildsAvailableForAppleSiliconMac,omitempty"`
+	IosBuildsAvailableForAppleVision     *bool      `json:"iosBuildsAvailableForAppleVision,omitempty"`
 }
 
 // ListBetaGroupsResponse is the decoded response for [BetaGroupsService.List].
@@ -58,13 +60,18 @@ func (s *BetaGroupsService) ListIterator(query *Query) *Paginator[BetaGroupAttri
 	return newPaginator[BetaGroupAttributes](s.svc, "/v1/betaGroups", query)
 }
 
+// ListAll fetches every page of beta groups matching query.
+func (s *BetaGroupsService) ListAll(ctx context.Context, query *Query) ([]BetaGroup, error) {
+	return s.ListIterator(query).All(ctx)
+}
+
 // Get fetches a single beta group by id.
 func (s *BetaGroupsService) Get(ctx context.Context, id string, query *Query) (*BetaGroup, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "BetaGroups.Get: id is required"}
 	}
 	var doc Document[BetaGroupAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/betaGroups/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/betaGroups", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -85,10 +92,10 @@ type CreateBetaGroupRequest struct {
 
 // Create creates a new beta group under the given app.
 func (s *BetaGroupsService) Create(ctx context.Context, req CreateBetaGroupRequest) (*BetaGroup, error) {
-	if req.AppID == "" {
+	if isBlank(req.AppID) {
 		return nil, &ClientError{Message: "BetaGroups.Create: AppID is required"}
 	}
-	if req.Name == "" {
+	if isBlank(req.Name) {
 		return nil, &ClientError{Message: "BetaGroups.Create: Name is required"}
 	}
 	attrs := map[string]any{"name": req.Name}
@@ -124,10 +131,10 @@ func (s *BetaGroupsService) Create(ctx context.Context, req CreateBetaGroupReque
 
 // Delete removes a beta group by id.
 func (s *BetaGroupsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "BetaGroups.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/betaGroups/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/betaGroups", id), nil, nil, nil)
 	return err
 }
 
@@ -135,29 +142,53 @@ func (s *BetaGroupsService) Delete(ctx context.Context, id string) error {
 // Apple will start distributing the build to the group's testers.
 // See https://developer.apple.com/documentation/appstoreconnectapi/add_builds_to_a_beta_group
 func (s *BetaGroupsService) AddBuilds(ctx context.Context, groupID string, buildIDs []string) error {
-	if groupID == "" {
+	if isBlank(groupID) {
 		return &ClientError{Message: "BetaGroups.AddBuilds: groupID is required"}
 	}
-	if len(buildIDs) == 0 {
-		return &ClientError{Message: "BetaGroups.AddBuilds: buildIDs is empty"}
+	if len(buildIDs) == 0 || hasEmptyID(buildIDs) {
+		return &ClientError{Message: "BetaGroups.AddBuilds: buildIDs must be non-empty without blank IDs"}
 	}
 	body := map[string]any{"data": buildIdentifiers("builds", buildIDs)}
-	err := s.svc.do(ctx, "POST", "/v1/betaGroups/"+groupID+"/relationships/builds", nil, body, nil)
+	err := s.svc.do(ctx, "POST", buildPath("/v1/betaGroups", groupID, "relationships", "builds"), nil, body, nil)
 	return err
 }
 
 // AddBetaTesters attaches existing beta tester resources to the given group.
 // See https://developer.apple.com/documentation/appstoreconnectapi/add_beta_testers_to_a_beta_group
 func (s *BetaGroupsService) AddBetaTesters(ctx context.Context, groupID string, testerIDs []string) error {
-	if groupID == "" {
+	if isBlank(groupID) {
 		return &ClientError{Message: "BetaGroups.AddBetaTesters: groupID is required"}
 	}
-	if len(testerIDs) == 0 {
-		return &ClientError{Message: "BetaGroups.AddBetaTesters: testerIDs is empty"}
+	if len(testerIDs) == 0 || hasEmptyID(testerIDs) {
+		return &ClientError{Message: "BetaGroups.AddBetaTesters: testerIDs must be non-empty without blank IDs"}
 	}
 	body := map[string]any{"data": buildIdentifiers("betaTesters", testerIDs)}
-	err := s.svc.do(ctx, "POST", "/v1/betaGroups/"+groupID+"/relationships/betaTesters", nil, body, nil)
+	err := s.svc.do(ctx, "POST", buildPath("/v1/betaGroups", groupID, "relationships", "betaTesters"), nil, body, nil)
 	return err
+}
+
+// RemoveBuilds detaches one or more builds from the given beta group.
+func (s *BetaGroupsService) RemoveBuilds(ctx context.Context, groupID string, buildIDs []string) error {
+	if isBlank(groupID) {
+		return &ClientError{Message: "BetaGroups.RemoveBuilds: groupID is required"}
+	}
+	if len(buildIDs) == 0 || hasEmptyID(buildIDs) {
+		return &ClientError{Message: "BetaGroups.RemoveBuilds: buildIDs must be non-empty without blank IDs"}
+	}
+	body := map[string]any{"data": buildIdentifiers("builds", buildIDs)}
+	return s.svc.do(ctx, "DELETE", buildPath("/v1/betaGroups", groupID, "relationships", "builds"), nil, body, nil)
+}
+
+// RemoveBetaTesters detaches one or more beta testers from the given beta group.
+func (s *BetaGroupsService) RemoveBetaTesters(ctx context.Context, groupID string, testerIDs []string) error {
+	if isBlank(groupID) {
+		return &ClientError{Message: "BetaGroups.RemoveBetaTesters: groupID is required"}
+	}
+	if len(testerIDs) == 0 || hasEmptyID(testerIDs) {
+		return &ClientError{Message: "BetaGroups.RemoveBetaTesters: testerIDs must be non-empty without blank IDs"}
+	}
+	body := map[string]any{"data": buildIdentifiers("betaTesters", testerIDs)}
+	return s.svc.do(ctx, "DELETE", buildPath("/v1/betaGroups", groupID, "relationships", "betaTesters"), nil, body, nil)
 }
 
 // buildIdentifiers is a small helper to construct the `{type,id}` array
@@ -168,4 +199,13 @@ func buildIdentifiers(resourceType string, ids []string) []map[string]any {
 		out = append(out, map[string]any{"type": resourceType, "id": id})
 	}
 	return out
+}
+
+func hasEmptyID(ids []string) bool {
+	for _, id := range ids {
+		if isBlank(id) {
+			return true
+		}
+	}
+	return false
 }

@@ -19,7 +19,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # Scan against the current supported stable Go toolchain (go.mod
+          # declares the minimum supported language version 1.24.0).
+          go-version: stable
           check-latest: true
       - name: Run govulncheck
         run: |

@@ -2,8 +2,10 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
+	"github.com/godrealms/go-apple-sdk/v2/jws"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
@@ -22,17 +24,43 @@ type RefundHistoryResponse struct {
 	SignedTransactions []types.JWSTransaction `json:"signedTransactions"`
 }
 
-// GetRefundHistory Get a paginated list of all of a customer’s refunded in-app purchases for your app.
-func GetRefundHistory(ctx context.Context, client *Apple.Client, transactionId string) (*RefundHistoryResponse, error) {
-	client.SetService(Apple.AppStoreServerClient)
-	var result = new(RefundHistoryResponse)
+// DecodeTransactions verifies and decodes every JWS in SignedTransactions using jws.DefaultVerifier.
+func (r *RefundHistoryResponse) DecodeTransactions() ([]*types.JWSTransactionDecodedPayload, error) {
+	return r.DecodeTransactionsWith(jws.DefaultVerifier())
+}
+
+// DecodeTransactionsWith verifies and decodes every JWS in SignedTransactions using the supplied *jws.Verifier.
+func (r *RefundHistoryResponse) DecodeTransactionsWith(v *jws.Verifier) ([]*types.JWSTransactionDecodedPayload, error) {
+	if r == nil {
+		return nil, errors.New("RefundHistoryResponse is nil")
+	}
+	return decodeJWSTransactions(r.SignedTransactions, v)
+}
+
+// GetRefundHistory gets a paginated list of all of a customer's refunded
+// in-app purchases for your app. Pass an optional non-empty revision token
+// (from a previous RefundHistoryResponse.Revision) to fetch subsequent pages.
+func GetRefundHistory(ctx context.Context, client *Apple.Client, transactionId string, revision ...string) (*RefundHistoryResponse, error) {
+	if client == nil {
+		return nil, errors.New("GetRefundHistory: client is nil")
+	}
+	if isBlankID(transactionId) {
+		return nil, errors.New("GetRefundHistory: transactionId is required")
+	}
+	result := new(RefundHistoryResponse)
+	var query map[string]any
+	if len(revision) > 0 && revision[0] != "" {
+		query = map[string]any{"revision": revision[0]}
+	}
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "GET",
-		Path:   "/inApps/v2/refund/lookup/{transactionId}",
-		Result: result,
+		Service:     Apple.AppStoreServerClient,
+		Ctx:         ctx,
+		Method:      "GET",
+		Path:        "/inApps/v2/refund/lookup/{transactionId}",
+		Result:      result,
+		QueryParams: query,
 		Headers: map[string]string{
-			"Content-Type": "application/json",
+			"Accept": "application/json",
 		},
 		PathParams: map[string]string{
 			"transactionId": transactionId,

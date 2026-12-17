@@ -32,7 +32,10 @@ func DefaultVerifier() *Verifier {
 			defaultErr = fmt.Errorf("jws: embedded Apple Root CA G3 PEM is invalid")
 			return
 		}
-		defaultV = NewVerifier(WithRootCAs(pool))
+		defaultV = NewVerifier(
+			WithRootCAs(pool),
+			WithRequiredIntermediateOIDs(OIDAppleWWDRIntermediate),
+		)
 	})
 	if defaultErr != nil {
 		panic(defaultErr)

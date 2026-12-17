@@ -88,4 +88,24 @@ const (
 	// NOTIFICATION_TYPE_TEST
 	// Indicates a test notification sent by the App Store server when you request it.
 	NOTIFICATION_TYPE_TEST NotificationType = "TEST"
+
+	// NOTIFICATION_TYPE_EXTERNAL_PURCHASE_TOKEN
+	// Indicates that Apple created an external purchase token for your app.
+	NOTIFICATION_TYPE_EXTERNAL_PURCHASE_TOKEN NotificationType = "EXTERNAL_PURCHASE_TOKEN"
+
+	// NOTIFICATION_TYPE_METADATA_UPDATE
+	// Indicates that subscription metadata was modified via App Store Server API.
+	NOTIFICATION_TYPE_METADATA_UPDATE NotificationType = "METADATA_UPDATE"
+
+	// NOTIFICATION_TYPE_MIGRATION
+	// Indicates a subscription migration event.
+	NOTIFICATION_TYPE_MIGRATION NotificationType = "MIGRATION"
+
+	// NOTIFICATION_TYPE_PRICE_CHANGE
+	// Indicates a subscription price change notification.
+	NOTIFICATION_TYPE_PRICE_CHANGE NotificationType = "PRICE_CHANGE"
+
+	// NOTIFICATION_TYPE_RESCIND_CONSENT
+	// Indicates that the customer rescinded consent for subscription data or external purchase.
+	NOTIFICATION_TYPE_RESCIND_CONSENT NotificationType = "RESCIND_CONSENT"
 )

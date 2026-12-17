@@ -47,11 +47,11 @@ type ListAppStoreVersionLocalizationsResponse struct {
 // single-page request — we still honor the query parameter for
 // `fields[appStoreVersionLocalizations]` projection.
 func (s *AppStoreVersionLocalizationsService) ListForVersion(ctx context.Context, versionID string, query *Query) (*ListAppStoreVersionLocalizationsResponse, error) {
-	if versionID == "" {
+	if isBlank(versionID) {
 		return nil, &ClientError{Message: "AppStoreVersionLocalizations.ListForVersion: versionID is required"}
 	}
 	var doc Document[AppStoreVersionLocalizationAttributes]
-	path := "/v1/appStoreVersions/" + versionID + "/appStoreVersionLocalizations"
+	path := buildPath("/v1/appStoreVersions", versionID, "appStoreVersionLocalizations")
 	if err := s.svc.do(ctx, "GET", path, query, nil, &doc); err != nil {
 		return nil, err
 	}
@@ -62,13 +62,29 @@ func (s *AppStoreVersionLocalizationsService) ListForVersion(ctx context.Context
 	return &ListAppStoreVersionLocalizationsResponse{Data: data, Included: doc.Included, Links: doc.Links}, nil
 }
 
+// ListForVersionIterator returns a paginator over localizations attached to versionID.
+func (s *AppStoreVersionLocalizationsService) ListForVersionIterator(versionID string, query *Query) *Paginator[AppStoreVersionLocalizationAttributes] {
+	if isBlank(versionID) {
+		return newErrorPaginator[AppStoreVersionLocalizationAttributes](&ClientError{Message: "AppStoreVersionLocalizations.ListForVersionIterator: versionID is required"})
+	}
+	return newPaginator[AppStoreVersionLocalizationAttributes](s.svc, buildPath("/v1/appStoreVersions", versionID, "appStoreVersionLocalizations"), query)
+}
+
+// ListForVersionAll fetches every localization attached to versionID.
+func (s *AppStoreVersionLocalizationsService) ListForVersionAll(ctx context.Context, versionID string, query *Query) ([]AppStoreVersionLocalization, error) {
+	if isBlank(versionID) {
+		return nil, &ClientError{Message: "AppStoreVersionLocalizations.ListForVersionAll: versionID is required"}
+	}
+	return s.ListForVersionIterator(versionID, query).All(ctx)
+}
+
 // Get fetches a single localization by resource id.
 func (s *AppStoreVersionLocalizationsService) Get(ctx context.Context, id string, query *Query) (*AppStoreVersionLocalization, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "AppStoreVersionLocalizations.Get: id is required"}
 	}
 	var doc Document[AppStoreVersionLocalizationAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/appStoreVersionLocalizations/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/appStoreVersionLocalizations", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -91,7 +107,7 @@ type CreateAppStoreVersionLocalizationRequest struct {
 // Create registers a new localization under the given App Store version.
 // See https://developer.apple.com/documentation/appstoreconnectapi/create_an_app_store_version_localization
 func (s *AppStoreVersionLocalizationsService) Create(ctx context.Context, req CreateAppStoreVersionLocalizationRequest) (*AppStoreVersionLocalization, error) {
-	if req.VersionID == "" || req.Locale == "" {
+	if isBlank(req.VersionID) || isBlank(req.Locale) {
 		return nil, &ClientError{Message: "AppStoreVersionLocalizations.Create: VersionID and Locale are required"}
 	}
 	attrs := map[string]any{"locale": req.Locale}
@@ -144,20 +160,29 @@ func NewAppStoreVersionLocalizationUpdate() *AppStoreVersionLocalizationUpdate {
 	return &AppStoreVersionLocalizationUpdate{attrs: make(map[string]any)}
 }
 
+func (u *AppStoreVersionLocalizationUpdate) ensure() {
+	if u.attrs == nil {
+		u.attrs = make(map[string]any)
+	}
+}
+
 // Description sets the long App Store description for this locale.
 func (u *AppStoreVersionLocalizationUpdate) Description(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["description"] = v
 	return u
 }
 
 // Keywords sets the comma-separated keyword string.
 func (u *AppStoreVersionLocalizationUpdate) Keywords(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["keywords"] = v
 	return u
 }
 
 // MarketingURL sets the marketing URL shown on the store listing.
 func (u *AppStoreVersionLocalizationUpdate) MarketingURL(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["marketingUrl"] = v
 	return u
 }
@@ -165,18 +190,21 @@ func (u *AppStoreVersionLocalizationUpdate) MarketingURL(v string) *AppStoreVers
 // PromotionalText sets the promotional text banner that Apple allows
 // editing without re-submission.
 func (u *AppStoreVersionLocalizationUpdate) PromotionalText(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["promotionalText"] = v
 	return u
 }
 
 // SupportURL sets the support URL for customers.
 func (u *AppStoreVersionLocalizationUpdate) SupportURL(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["supportUrl"] = v
 	return u
 }
 
 // WhatsNew sets the release notes ("What's New in This Version").
 func (u *AppStoreVersionLocalizationUpdate) WhatsNew(v string) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs["whatsNew"] = v
 	return u
 }
@@ -184,17 +212,18 @@ func (u *AppStoreVersionLocalizationUpdate) WhatsNew(v string) *AppStoreVersionL
 // Set applies an arbitrary attribute key/value pair for fields this
 // builder has not modeled yet.
 func (u *AppStoreVersionLocalizationUpdate) Set(key string, value any) *AppStoreVersionLocalizationUpdate {
+	u.ensure()
 	u.attrs[key] = value
 	return u
 }
 
 // IsEmpty reports whether any attribute change is pending.
-func (u *AppStoreVersionLocalizationUpdate) IsEmpty() bool { return len(u.attrs) == 0 }
+func (u *AppStoreVersionLocalizationUpdate) IsEmpty() bool { return u == nil || len(u.attrs) == 0 }
 
 // Update modifies the given localization's attributes.
 // See https://developer.apple.com/documentation/appstoreconnectapi/modify_an_app_store_version_localization
 func (s *AppStoreVersionLocalizationsService) Update(ctx context.Context, id string, update *AppStoreVersionLocalizationUpdate) (*AppStoreVersionLocalization, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "AppStoreVersionLocalizations.Update: id is required"}
 	}
 	if update == nil || update.IsEmpty() {
@@ -208,7 +237,7 @@ func (s *AppStoreVersionLocalizationsService) Update(ctx context.Context, id str
 		},
 	}
 	var doc Document[AppStoreVersionLocalizationAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/appStoreVersionLocalizations/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/appStoreVersionLocalizations", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -217,9 +246,9 @@ func (s *AppStoreVersionLocalizationsService) Update(ctx context.Context, id str
 // Delete removes a localization. Apple refuses to delete the
 // primary locale of a version.
 func (s *AppStoreVersionLocalizationsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "AppStoreVersionLocalizations.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/appStoreVersionLocalizations/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/appStoreVersionLocalizations", id), nil, nil, nil)
 	return err
 }

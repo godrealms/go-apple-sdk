@@ -2,12 +2,15 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
 // ConsumptionRequest The request body containing consumption information.
+//
+// Deprecated: Use ConsumptionRequestV2 with SendConsumptionInformationV2.
 type ConsumptionRequest struct {
 	// (Required) The age of the customer’s account.
 	// The age of the customer’s account.
@@ -42,7 +45,7 @@ type ConsumptionRequest struct {
 	// 3: The app didn’t deliver the consumable in-app purchase due to a server outage.
 	// 4: The app didn’t deliver the consumable in-app purchase due to an in-game currency change.
 	// 5: The app didn’t deliver the consumable in-app purchase for other reasons.
-	DeliveryStatus types.DeliveryStatus `json:"deliveryStatus"`
+	DeliveryStatus types.DeliveryStatus `json:"deliveryStatus"` //nolint:staticcheck // retained on deprecated V1 ConsumptionRequest
 
 	// (Required) A value that indicates the total amount, in USD, of in-app purchases the customer has made in your app, across all platforms.
 	// 0: Lifetime purchase amount is undeclared. Use this value to avoid providing information for this field.
@@ -89,10 +92,10 @@ type ConsumptionRequest struct {
 	// 1: You prefer that Apple grants the refund.
 	// 2: You prefer that Apple declines the refund.
 	// 3: You have no preference whether Apple grants or declines the refund.
-	RefundPreference types.RefundPreference `json:"refundPreference"`
+	RefundPreference types.RefundPreference `json:"refundPreference"` //nolint:staticcheck // retained on deprecated V1 ConsumptionRequest
 
 	// (Required) A Boolean value of true or false that indicates whether you provided, prior to its purchase,
-	//a free sample or trial of the content, or information about its functionality.
+	// a free sample or trial of the content, or information about its functionality.
 	SampleContentProvided types.SampleContentProvided `json:"sampleContentProvided"`
 
 	// (Required) The status of the customer’s account.
@@ -117,13 +120,23 @@ type ConsumptionRequest struct {
 // non-renewing subscription transactions with error 4000047
 // (InvalidTransactionTypeNotSupportedError). Use SendConsumptionInformationV2 instead.
 func SendConsumptionInformation(ctx context.Context, client *Apple.Client, transactionId string, body *ConsumptionRequest) error {
-	client.SetService(Apple.AppStoreServerClient)
+	if client == nil {
+		return errors.New("SendConsumptionInformation: client is nil")
+	}
+	if isBlankID(transactionId) {
+		return errors.New("SendConsumptionInformation: transactionId is required")
+	}
+	if body == nil {
+		return errors.New("SendConsumptionInformation: body is required")
+	}
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "PUT",
-		Path:   "/inApps/v1/transactions/consumption/{transactionId}",
+		Service: Apple.AppStoreServerClient,
+		Ctx:     ctx,
+		Method:  "PUT",
+		Path:    "/inApps/v1/transactions/consumption/{transactionId}",
 		Headers: map[string]string{
-			"Accept": "application/json",
+			"Content-Type": "application/json",
+			"Accept":       "application/json",
 		},
 		PathParams: map[string]string{
 			"transactionId": transactionId,
@@ -131,10 +144,7 @@ func SendConsumptionInformation(ctx context.Context, client *Apple.Client, trans
 		Body: body,
 	}
 
-	if err := client.Request(params); err != nil {
-		return err
-	}
-	return nil
+	return client.Request(params)
 }
 
 // ConsumptionRequestV2 is the request body for the Send Consumption Information V2
@@ -169,13 +179,23 @@ type ConsumptionRequestV2 struct {
 // subscription) to the App Store Server API V2 consumption endpoint after receiving
 // a CONSUMPTION_REQUEST notification. Apple returns 202 Accepted with an empty body.
 func SendConsumptionInformationV2(ctx context.Context, client *Apple.Client, transactionId string, body *ConsumptionRequestV2) error {
-	client.SetService(Apple.AppStoreServerClient)
+	if client == nil {
+		return errors.New("SendConsumptionInformationV2: client is nil")
+	}
+	if isBlankID(transactionId) {
+		return errors.New("SendConsumptionInformationV2: transactionId is required")
+	}
+	if body == nil {
+		return errors.New("SendConsumptionInformationV2: body is required")
+	}
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "PUT",
-		Path:   "/inApps/v2/transactions/consumption/{transactionId}",
+		Service: Apple.AppStoreServerClient,
+		Ctx:     ctx,
+		Method:  "PUT",
+		Path:    "/inApps/v2/transactions/consumption/{transactionId}",
 		Headers: map[string]string{
-			"Accept": "application/json",
+			"Content-Type": "application/json",
+			"Accept":       "application/json",
 		},
 		PathParams: map[string]string{
 			"transactionId": transactionId,
@@ -183,8 +203,5 @@ func SendConsumptionInformationV2(ctx context.Context, client *Apple.Client, tra
 		Body: body,
 	}
 
-	if err := client.Request(params); err != nil {
-		return err
-	}
-	return nil
+	return client.Request(params)
 }

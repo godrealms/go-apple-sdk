@@ -21,10 +21,10 @@ type BetaTesterInvitation = Resource[struct{}]
 // Create sends an invitation email to the given beta tester for the
 // given app. Both IDs are required.
 func (s *BetaTesterInvitationsService) Create(ctx context.Context, appID, betaTesterID string) (*BetaTesterInvitation, error) {
-	if appID == "" {
+	if isBlank(appID) {
 		return nil, &ClientError{Message: "BetaTesterInvitations.Create: appID is required"}
 	}
-	if betaTesterID == "" {
+	if isBlank(betaTesterID) {
 		return nil, &ClientError{Message: "BetaTesterInvitations.Create: betaTesterID is required"}
 	}
 	body := map[string]any{

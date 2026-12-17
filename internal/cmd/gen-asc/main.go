@@ -19,6 +19,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"text/tabwriter"
 	"time"
@@ -48,7 +49,7 @@ func main() {
 
 	switch *mode {
 	case "list":
-		printTable(doc)
+		printTable(doc, *applySkip)
 	case "dump-ir":
 		printJSON(doc, *pretty)
 	default:
@@ -88,7 +89,7 @@ func printJSON(doc *ir.Document, pretty bool) {
 	}
 }
 
-func printTable(doc *ir.Document) {
+func printTable(doc *ir.Document, skipApplied bool) {
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	defer tw.Flush()
 	fmt.Fprintf(tw, "RESOURCE\tGO NAME\tOPERATIONS\n")
@@ -99,11 +100,25 @@ func printTable(doc *ir.Document) {
 	for _, r := range doc.Resources {
 		fmt.Fprintf(tw, "%s\t%s\t%d\n", r.APIName, r.Name, len(r.Operations))
 	}
-	fmt.Fprintf(tw, "\nTotal: %d resources (skip applied).\n", len(doc.Resources))
+	skipNote := "no skip"
+	if skipApplied {
+		skipNote = "skip applied"
+	}
+	fmt.Fprintf(tw, "\nTotal: %d resources (%s).\n", len(doc.Resources), skipNote)
 }
 
-// defaultSkipPath resolves skip.txt relative to this source file so
-// `go run ./internal/cmd/gen-asc` works from the repo root.
+// defaultSkipPath resolves skip.txt from the repo root when present, or
+// relative to this source file so `go run` works from any working directory.
 func defaultSkipPath() string {
-	return filepath.Join("internal", "cmd", "gen-asc", "skip", "skip.txt")
+	rel := filepath.Join("internal", "cmd", "gen-asc", "skip", "skip.txt")
+	if _, err := os.Stat(rel); err == nil {
+		return rel
+	}
+	if _, file, _, ok := runtime.Caller(0); ok {
+		candidate := filepath.Join(filepath.Dir(file), "skip", "skip.txt")
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return rel
 }

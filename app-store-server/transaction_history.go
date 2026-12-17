@@ -2,8 +2,10 @@ package AppStoreServer
 
 import (
 	"context"
+	"errors"
 
 	Apple "github.com/godrealms/go-apple-sdk/v2"
+	"github.com/godrealms/go-apple-sdk/v2/jws"
 	"github.com/godrealms/go-apple-sdk/v2/types"
 )
 
@@ -23,15 +25,46 @@ type HistoryResponse struct {
 	SignedTransactions []types.JWSTransaction `json:"signedTransactions"`
 }
 
+// DecodeTransactions verifies and decodes every JWS in SignedTransactions using jws.DefaultVerifier.
+func (r *HistoryResponse) DecodeTransactions() ([]*types.JWSTransactionDecodedPayload, error) {
+	return r.DecodeTransactionsWith(jws.DefaultVerifier())
+}
+
+// DecodeTransactionsWith verifies and decodes every JWS in SignedTransactions using the supplied *jws.Verifier.
+func (r *HistoryResponse) DecodeTransactionsWith(v *jws.Verifier) ([]*types.JWSTransactionDecodedPayload, error) {
+	if r == nil {
+		return nil, errors.New("HistoryResponse is nil")
+	}
+	return decodeJWSTransactions(r.SignedTransactions, v)
+}
+
+func decodeJWSTransactions(signed []types.JWSTransaction, v *jws.Verifier) ([]*types.JWSTransactionDecodedPayload, error) {
+	out := make([]*types.JWSTransactionDecodedPayload, 0, len(signed))
+	for _, item := range signed {
+		decoded, err := item.DecryptWith(v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, decoded)
+	}
+	return out, nil
+}
+
 // GetTransactionHistory Get a customer’s in-app purchase transaction history for your app.
 func GetTransactionHistory(ctx context.Context, client *Apple.Client, transactionId string, queryParams ...map[string]any) (*HistoryResponse, error) {
-	var result = new(HistoryResponse)
-	client.SetService(Apple.AppStoreServerClient)
+	if client == nil {
+		return nil, errors.New("GetTransactionHistory: client is nil")
+	}
+	if isBlankID(transactionId) {
+		return nil, errors.New("GetTransactionHistory: transactionId is required")
+	}
+	result := new(HistoryResponse)
 	params := Apple.RequestParams{
-		Ctx:    ctx,
-		Method: "GET",
-		Path:   "/inApps/v2/history/{transactionId}",
-		Result: result,
+		Service: Apple.AppStoreServerClient,
+		Ctx:     ctx,
+		Method:  "GET",
+		Path:    "/inApps/v2/history/{transactionId}",
+		Result:  result,
 		Headers: map[string]string{
 			"Accept": "application/json",
 		},
@@ -40,8 +73,16 @@ func GetTransactionHistory(ctx context.Context, client *Apple.Client, transactio
 		},
 	}
 
-	if len(queryParams) > 0 && queryParams[0] != nil {
-		params.QueryParams = queryParams[0]
+	if len(queryParams) > 0 {
+		merged := make(map[string]any)
+		for _, qp := range queryParams {
+			for k, v := range qp {
+				merged[k] = v
+			}
+		}
+		if len(merged) > 0 {
+			params.QueryParams = merged
+		}
 	}
 
 	if err := client.Request(params); err != nil {

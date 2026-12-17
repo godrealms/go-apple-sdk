@@ -40,6 +40,7 @@ type Resource struct {
 // Operation is one HTTP endpoint on a resource.
 type Operation struct {
 	Name         string  `json:"name"` // Go method name, e.g. "List"
+	APIVersion   string  `json:"api_version,omitempty"`
 	HTTPMethod   string  `json:"http_method"`
 	PathTemplate string  `json:"path_template"`
 	PathParams   []Field `json:"path_params,omitempty"`

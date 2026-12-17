@@ -2,14 +2,13 @@ package AppStoreConnect
 
 import "context"
 
-// AppStoreVersionSubmissionsService provides access to
-// /v1/appStoreVersionSubmissions, the endpoint that actually submits
-// an App Store version to Apple's review queue.
+// AppStoreVersionSubmissionsService provides access to legacy
+// /v1/appStoreVersionSubmissions endpoints.
 //
-// Creating a submission for a version is the programmatic equivalent
-// of pressing "Submit for Review" in App Store Connect.
-//
-// See https://developer.apple.com/documentation/appstoreconnectapi/app_store_version_submissions
+// Deprecated: Apple removed POST /v1/appStoreVersionSubmissions in App Store
+// Connect API v4.3 and deprecated DELETE /v1/appStoreVersionSubmissions/{id}.
+// Migrate to [Service.ReviewSubmissions] ([ReviewSubmissionsService.SubmitVersion]
+// and [ReviewSubmissionsService.Cancel]).
 type AppStoreVersionSubmissionsService struct {
 	svc *Service
 }
@@ -17,13 +16,16 @@ type AppStoreVersionSubmissionsService struct {
 // AppStoreVersionSubmission is a typed alias for a JSON:API
 // appStoreVersionSubmissions resource. The resource is
 // relationship-only — there are no interesting attributes to model.
+//
+// Deprecated: Use [ReviewSubmission] via [Service.ReviewSubmissions] instead.
 type AppStoreVersionSubmission = Resource[struct{}]
 
-// Submit submits the given App Store version for review. On success
-// Apple returns the created submission resource; calling Submit a
-// second time for the same version will fail with STATE_ERROR.
+// Submit submits the given App Store version for review via the legacy endpoint.
+//
+// Deprecated: Apple removed POST /v1/appStoreVersionSubmissions in App Store
+// Connect API v4.3. Use [ReviewSubmissionsService.SubmitVersion] instead.
 func (s *AppStoreVersionSubmissionsService) Submit(ctx context.Context, versionID string) (*AppStoreVersionSubmission, error) {
-	if versionID == "" {
+	if isBlank(versionID) {
 		return nil, &ClientError{Message: "AppStoreVersionSubmissions.Submit: versionID is required"}
 	}
 	body := map[string]any{
@@ -45,10 +47,13 @@ func (s *AppStoreVersionSubmissionsService) Submit(ctx context.Context, versionI
 
 // Cancel withdraws a pending submission by its resource id.
 // Apple rejects cancellation after review has started.
+//
+// Deprecated: DELETE /v1/appStoreVersionSubmissions/{id} is deprecated in App
+// Store Connect API v4.3. Use [ReviewSubmissionsService.Cancel] instead.
 func (s *AppStoreVersionSubmissionsService) Cancel(ctx context.Context, submissionID string) error {
-	if submissionID == "" {
+	if isBlank(submissionID) {
 		return &ClientError{Message: "AppStoreVersionSubmissions.Cancel: submissionID is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/appStoreVersionSubmissions/"+submissionID, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/appStoreVersionSubmissions", submissionID), nil, nil, nil)
 	return err
 }

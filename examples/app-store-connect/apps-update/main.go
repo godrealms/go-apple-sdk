@@ -27,7 +27,7 @@ func main() {
 
 	update := AppStoreConnect.NewAppUpdate().
 		PrimaryLocale("en-US").
-		AvailableInNewTerritories(true).
+		StreamlinedPurchasingEnabled(true).
 		ContentRightsDeclaration("DOES_NOT_USE_THIRD_PARTY_CONTENT")
 
 	app, err := svc.Apps().Update(ctx, appID, update)

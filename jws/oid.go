@@ -10,6 +10,12 @@ import (
 // confirmed present on App Store Server Notifications V2 leaves.
 var OIDAppleReceiptSigning = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}
 
+// OIDAppleWWDRIntermediate is the X.509 marker OID on Apple Worldwide
+// Developer Relations (WWDR) intermediate CA certificates used to issue
+// App Store / StoreKit JWS signing leaves. Checked alongside
+// OIDAppleReceiptSigning in Apple's official app-store-server-library.
+var OIDAppleWWDRIntermediate = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}
+
 // OIDAppleNotificationSigning is the suspected (but not yet
 // independently verified) OID for App Store Server Notifications
 // V2 signing. Kept as a defined constant so callers can opt in via

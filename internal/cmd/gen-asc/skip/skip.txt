@@ -17,10 +17,12 @@
 # AppsService
 apps
 
-# AppStoreVersions family
+# AppStoreVersions & ReviewSubmissions family
 appStoreVersions
 appStoreVersionSubmissions
 appStoreVersionLocalizations
+reviewSubmissions
+reviewSubmissionItems
 
 # Screenshots upload flow (AppScreenshotSetsService + AppScreenshotsService)
 appScreenshotSets

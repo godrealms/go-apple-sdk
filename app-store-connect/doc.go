@@ -10,7 +10,7 @@
 //	c := Apple.NewClient(false, kid, iss, bid, privateKey)
 //	svc := c.AppStoreConnect()
 //	resp, err := svc.Apps().List(ctx, AppStoreConnect.NewQuery().Limit(200))
-//	// resp.Data holds the apps; iterate or page with svc.Apps().ListPaginator.
+//	// resp.Data holds the apps; iterate or page with svc.Apps().ListIterator.
 //
 // It can also be used standalone by providing an [Authorizer]:
 //

@@ -6,7 +6,8 @@ import (
 )
 
 type Config struct {
-	BaseUrl          string        // Request address
+	// Deprecated: BaseUrl is unused; pass [WithServiceBaseURL] to [NewClient] instead.
+	BaseUrl          string
 	Timeout          time.Duration // Request timeout
 	RetryCount       int           // Number of retry times
 	RetryWaitTime    time.Duration // Retry waiting time
@@ -19,11 +20,10 @@ type Config struct {
 
 func NewConfig(kid, iss, bid, privateKey string) *Config {
 	key := strings.TrimSpace(privateKey)
-	// Only synthesize a PKCS#8 PEM wrapper when the caller passed a bare
-	// base64 body. If the input already carries a PEM header — PKCS#8
-	// ("PRIVATE KEY") or SEC1 ("EC PRIVATE KEY") — leave it intact instead of
-	// wrapping it again, which would produce a malformed, double-headed block.
-	if !strings.Contains(key, "-----BEGIN") {
+	// Only synthesize a PKCS#8 PEM wrapper when the caller passed a non-empty
+	// bare base64 body. Leaving an empty key empty preserves a clear "empty key"
+	// error from ParsePrivateKey instead of an opaque ASN.1 truncation failure.
+	if key != "" && !strings.Contains(key, "-----BEGIN") {
 		key = "-----BEGIN PRIVATE KEY-----\n" + key + "\n-----END PRIVATE KEY-----"
 	}
 	privateKey = key

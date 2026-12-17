@@ -43,8 +43,8 @@ type Data struct {
 	Status types.Status `json:"status"`
 }
 
-// The payload data that contains an external purchase token.
-type externalPurchaseToken struct {
+// ExternalPurchaseToken contains an external purchase token reported in V2 notifications.
+type ExternalPurchaseToken struct {
 	// The unique identifier of the token. Use this value to report tokens and their associated transactions in the Send External Purchase Report endpoint.
 	ExternalPurchaseId types.ExternalPurchaseId `json:"externalPurchaseId"`
 
@@ -58,12 +58,28 @@ type externalPurchaseToken struct {
 	BundleId types.BundleId `json:"bundleId"`
 }
 
+// AppData contains app-level metadata and the signed app transaction info
+// reported in V2 notifications such as RESCIND_CONSENT.
+type AppData struct {
+	// The unique identifier of the app that the notification applies to.
+	AppAppleId types.AppAppleId `json:"appAppleId"`
+
+	// The bundle identifier of the app.
+	BundleId types.BundleId `json:"bundleId"`
+
+	// The server environment that the notification applies to, either sandbox or production.
+	Environment types.Environment `json:"environment"`
+
+	// App transaction information signed by the App Store, in JWS format.
+	SignedAppTransactionInfo types.JWSAppTransaction `json:"signedAppTransactionInfo"`
+}
+
 type ResponseBodyV2DecodedPayload struct {
 	// The in-app purchase event for which the App Store sends this version 2 notification.
 	NotificationType types.NotificationType `json:"notificationType"`
 	// Additional information that identifies the notification event.
 	// The subtype field is present only for specific version 2 notifications.
-	Subtype types.Subtype `json:"subtype"`
+	Subtype types.Subtype `json:"subtype,omitempty"`
 	// The object that contains the app metadata and signed renewal and transaction information.
 	// The data, summary, and externalPurchaseToken fields are mutually exclusive.
 	// The payload contains only one of these fields.
@@ -73,16 +89,47 @@ type ResponseBodyV2DecodedPayload struct {
 	// The data, summary, and externalPurchaseToken fields are mutually exclusive.
 	// The payload contains only one of these fields.
 	Summary types.Summary `json:"summary"`
-	// This field appears when the notificationType is ExternalPurchaseToken.
-	// The data, summary, and externalPurchaseToken fields are mutually exclusive.
+	// This field appears when the notificationType is EXTERNAL_PURCHASE_TOKEN.
+	// The data, summary, externalPurchaseToken, and appData fields are mutually exclusive.
 	// The payload contains only one of these fields.
-	ExternalPurchaseToken externalPurchaseToken `json:"externalPurchaseToken"`
+	ExternalPurchaseToken ExternalPurchaseToken `json:"externalPurchaseToken"`
+	// The object that contains app metadata and signed app transaction information
+	// (present on notifications such as RESCIND_CONSENT).
+	// The data, summary, externalPurchaseToken, and appData fields are mutually exclusive.
+	AppData AppData `json:"appData"`
 	// The App Store AppStoreServerAPI Notification version number, "2.0".
 	Version types.Version `json:"version"`
 	// The UNIX time, in milliseconds, that the App Store signed the JSON Web Signature data.
 	SignedDate types.Timestamp `json:"signedDate"`
 	// A unique identifier for the notification. Use this value to identify a duplicate notification.
 	NotificationUUID types.UUID `json:"notificationUUID"`
+}
+
+// HasData reports whether the notification carries a populated Data payload.
+func (p *ResponseBodyV2DecodedPayload) HasData() bool {
+	return p != nil && (p.Data.BundleId != "" ||
+		p.Data.Environment != "" ||
+		p.Data.AppAppleId != 0 ||
+		p.Data.SignedTransactionInfo != "" ||
+		p.Data.SignedRenewalInfo != "")
+}
+
+// HasSummary reports whether the notification carries a populated renewal-extension Summary payload.
+func (p *ResponseBodyV2DecodedPayload) HasSummary() bool {
+	return p != nil && p.Summary.RequestIdentifier != ""
+}
+
+// HasExternalPurchaseToken reports whether the notification carries an ExternalPurchaseToken payload.
+func (p *ResponseBodyV2DecodedPayload) HasExternalPurchaseToken() bool {
+	return p != nil && p.ExternalPurchaseToken.ExternalPurchaseId != ""
+}
+
+// HasAppData reports whether the notification carries a populated AppData payload.
+func (p *ResponseBodyV2DecodedPayload) HasAppData() bool {
+	return p != nil && (p.AppData.BundleId != "" ||
+		p.AppData.Environment != "" ||
+		p.AppData.AppAppleId != 0 ||
+		p.AppData.SignedAppTransactionInfo != "")
 }
 
 // SignedPayload is the JWS-encoded V2 notification body Apple

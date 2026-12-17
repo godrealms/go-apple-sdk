@@ -37,11 +37,11 @@ type ListSubscriptionGroupsResponse struct {
 // ListForApp returns every subscription group configured under the
 // given app.
 func (s *SubscriptionGroupsService) ListForApp(ctx context.Context, appID string, query *Query) (*ListSubscriptionGroupsResponse, error) {
-	if appID == "" {
+	if isBlank(appID) {
 		return nil, &ClientError{Message: "SubscriptionGroups.ListForApp: appID is required"}
 	}
 	var doc Document[SubscriptionGroupAttributes]
-	path := "/v1/apps/" + appID + "/subscriptionGroups"
+	path := buildPath("/v1/apps", appID, "subscriptionGroups")
 	if err := s.svc.do(ctx, "GET", path, query, nil, &doc); err != nil {
 		return nil, err
 	}
@@ -55,16 +55,27 @@ func (s *SubscriptionGroupsService) ListForApp(ctx context.Context, appID string
 // ListForAppIterator returns a paginator that walks every page of
 // subscription groups for an app.
 func (s *SubscriptionGroupsService) ListForAppIterator(appID string, query *Query) *Paginator[SubscriptionGroupAttributes] {
-	return newPaginator[SubscriptionGroupAttributes](s.svc, "/v1/apps/"+appID+"/subscriptionGroups", query)
+	if isBlank(appID) {
+		return newErrorPaginator[SubscriptionGroupAttributes](&ClientError{Message: "SubscriptionGroups.ListForAppIterator: appID is required"})
+	}
+	return newPaginator[SubscriptionGroupAttributes](s.svc, buildPath("/v1/apps", appID, "subscriptionGroups"), query)
+}
+
+// ListForAppAll fetches every page of subscription groups for the given app.
+func (s *SubscriptionGroupsService) ListForAppAll(ctx context.Context, appID string, query *Query) ([]SubscriptionGroup, error) {
+	if isBlank(appID) {
+		return nil, &ClientError{Message: "SubscriptionGroups.ListForAppAll: appID is required"}
+	}
+	return s.ListForAppIterator(appID, query).All(ctx)
 }
 
 // Get fetches a single subscription group by resource id.
 func (s *SubscriptionGroupsService) Get(ctx context.Context, id string, query *Query) (*SubscriptionGroup, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "SubscriptionGroups.Get: id is required"}
 	}
 	var doc Document[SubscriptionGroupAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/subscriptionGroups/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/subscriptionGroups", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -82,7 +93,7 @@ type CreateSubscriptionGroupRequest struct {
 // Create registers a new subscription group under the given app.
 // See https://developer.apple.com/documentation/appstoreconnectapi/create_a_subscription_group
 func (s *SubscriptionGroupsService) Create(ctx context.Context, req CreateSubscriptionGroupRequest) (*SubscriptionGroup, error) {
-	if req.AppID == "" || req.ReferenceName == "" {
+	if isBlank(req.AppID) || isBlank(req.ReferenceName) {
 		return nil, &ClientError{Message: "SubscriptionGroups.Create: AppID and ReferenceName are required"}
 	}
 	body := map[string]any{
@@ -107,10 +118,10 @@ func (s *SubscriptionGroupsService) Create(ctx context.Context, req CreateSubscr
 
 // Update renames a subscription group's reference name.
 func (s *SubscriptionGroupsService) Update(ctx context.Context, id, referenceName string) (*SubscriptionGroup, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "SubscriptionGroups.Update: id is required"}
 	}
-	if referenceName == "" {
+	if isBlank(referenceName) {
 		return nil, &ClientError{Message: "SubscriptionGroups.Update: referenceName is required"}
 	}
 	body := map[string]any{
@@ -123,7 +134,7 @@ func (s *SubscriptionGroupsService) Update(ctx context.Context, id, referenceNam
 		},
 	}
 	var doc Document[SubscriptionGroupAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/subscriptionGroups/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/subscriptionGroups", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -132,9 +143,9 @@ func (s *SubscriptionGroupsService) Update(ctx context.Context, id, referenceNam
 // Delete removes a subscription group. Apple refuses deletion while
 // the group still contains approved subscriptions.
 func (s *SubscriptionGroupsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "SubscriptionGroups.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/subscriptionGroups/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/subscriptionGroups", id), nil, nil, nil)
 	return err
 }

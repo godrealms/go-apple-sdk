@@ -48,13 +48,18 @@ func (s *BundleIDsService) ListIterator(query *Query) *Paginator[BundleIDAttribu
 	return newPaginator[BundleIDAttributes](s.svc, "/v1/bundleIds", query)
 }
 
+// ListAll fetches every page of bundle IDs matching query.
+func (s *BundleIDsService) ListAll(ctx context.Context, query *Query) ([]BundleID, error) {
+	return s.ListIterator(query).All(ctx)
+}
+
 // Get fetches a single bundle ID by resource id.
 func (s *BundleIDsService) Get(ctx context.Context, id string, query *Query) (*BundleID, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "BundleIDs.Get: id is required"}
 	}
 	var doc Document[BundleIDAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/bundleIds/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/bundleIds", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -72,7 +77,7 @@ type CreateBundleIDRequest struct {
 
 // Create registers a new bundle ID with Apple.
 func (s *BundleIDsService) Create(ctx context.Context, req CreateBundleIDRequest) (*BundleID, error) {
-	if req.Identifier == "" || req.Name == "" || req.Platform == "" {
+	if isBlank(req.Identifier) || isBlank(req.Name) || isBlank(req.Platform) {
 		return nil, &ClientError{Message: "BundleIDs.Create: Identifier, Name, and Platform are required"}
 	}
 	attrs := map[string]any{
@@ -99,9 +104,9 @@ func (s *BundleIDsService) Create(ctx context.Context, req CreateBundleIDRequest
 // Delete removes a bundle ID by resource id. Apple will refuse this
 // if any active provisioning profile references it.
 func (s *BundleIDsService) Delete(ctx context.Context, id string) error {
-	if id == "" {
+	if isBlank(id) {
 		return &ClientError{Message: "BundleIDs.Delete: id is required"}
 	}
-	err := s.svc.do(ctx, "DELETE", "/v1/bundleIds/"+id, nil, nil, nil)
+	err := s.svc.do(ctx, "DELETE", buildPath("/v1/bundleIds", id), nil, nil, nil)
 	return err
 }

@@ -43,3 +43,14 @@ func TestX5c_Parse_BadDER(t *testing.T) {
 	_, err := x.Parse()
 	assertReason(t, err, ReasonStructure)
 }
+
+func TestX5c_Parse_TooManyCerts(t *testing.T) {
+	tc := testchain.New(t)
+	encoded := base64.StdEncoding.EncodeToString(tc.Leaf.Raw)
+	x := make(X5c, maxX5cChainLength+1)
+	for i := range x {
+		x[i] = encoded
+	}
+	_, err := x.Parse()
+	assertReason(t, err, ReasonStructure)
+}

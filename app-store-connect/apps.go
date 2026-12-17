@@ -19,18 +19,22 @@ type App = Resource[AppAttributes]
 //
 // Reference: https://developer.apple.com/documentation/appstoreconnectapi/app/attributes
 type AppAttributes struct {
-	Name                                   string     `json:"name,omitempty"`
-	BundleId                               string     `json:"bundleId,omitempty"`
-	Sku                                    string     `json:"sku,omitempty"`
-	PrimaryLocale                          string     `json:"primaryLocale,omitempty"`
-	IsOrEverWasMadeForKids                 bool       `json:"isOrEverWasMadeForKids,omitempty"`
-	SubscriptionStatusUrl                  string     `json:"subscriptionStatusUrl,omitempty"`
-	SubscriptionStatusUrlVersion           string     `json:"subscriptionStatusUrlVersion,omitempty"`
-	SubscriptionStatusUrlForSandbox        string     `json:"subscriptionStatusUrlForSandbox,omitempty"`
-	SubscriptionStatusUrlVersionForSandbox string     `json:"subscriptionStatusUrlVersionForSandbox,omitempty"`
-	ContentRightsDeclaration               string     `json:"contentRightsDeclaration,omitempty"`
-	AvailableInNewTerritories              *bool      `json:"availableInNewTerritories,omitempty"`
-	CreatedDate                            *time.Time `json:"createdDate,omitempty"`
+	AccessibilityUrl                       string `json:"accessibilityUrl,omitempty"`
+	Name                                   string `json:"name,omitempty"`
+	BundleId                               string `json:"bundleId,omitempty"`
+	Sku                                    string `json:"sku,omitempty"`
+	PrimaryLocale                          string `json:"primaryLocale,omitempty"`
+	IsOrEverWasMadeForKids                 bool   `json:"isOrEverWasMadeForKids,omitempty"`
+	SubscriptionStatusUrl                  string `json:"subscriptionStatusUrl,omitempty"`
+	SubscriptionStatusUrlVersion           string `json:"subscriptionStatusUrlVersion,omitempty"`
+	SubscriptionStatusUrlForSandbox        string `json:"subscriptionStatusUrlForSandbox,omitempty"`
+	SubscriptionStatusUrlVersionForSandbox string `json:"subscriptionStatusUrlVersionForSandbox,omitempty"`
+	ContentRightsDeclaration               string `json:"contentRightsDeclaration,omitempty"`
+	StreamlinedPurchasingEnabled           *bool  `json:"streamlinedPurchasingEnabled,omitempty"`
+	// Deprecated: Apple removed availableInNewTerritories from /v1/apps in favor of /v2/appAvailabilities.
+	AvailableInNewTerritories *bool `json:"availableInNewTerritories,omitempty"`
+	// Deprecated: Apple no longer returns createdDate on /v1/apps resources in OpenAPI 4.3.
+	CreatedDate *time.Time `json:"createdDate,omitempty"`
 }
 
 // ListAppsResponse is the decoded response for [AppsService.List].
@@ -80,11 +84,11 @@ func (s *AppsService) ListAll(ctx context.Context, query *Query) ([]App, error) 
 // Get fetches a single app by its App Store Connect resource id.
 // See https://developer.apple.com/documentation/appstoreconnectapi/read_app_information
 func (s *AppsService) Get(ctx context.Context, id string, query *Query) (*App, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Apps.Get: id is required"}
 	}
 	var doc Document[AppAttributes]
-	if err := s.svc.do(ctx, "GET", "/v1/apps/"+id, query, nil, &doc); err != nil {
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/apps", id), query, nil, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()
@@ -98,7 +102,7 @@ func (s *AppsService) Get(ctx context.Context, id string, query *Query) (*App, e
 //
 //	upd := NewAppUpdate().
 //	    PrimaryLocale("en-US").
-//	    AvailableInNewTerritories(true)
+//	    StreamlinedPurchasingEnabled(true)
 type AppUpdate struct {
 	attrs map[string]any
 }
@@ -106,8 +110,15 @@ type AppUpdate struct {
 // NewAppUpdate returns an empty [AppUpdate] ready for chained setters.
 func NewAppUpdate() *AppUpdate { return &AppUpdate{attrs: make(map[string]any)} }
 
+func (u *AppUpdate) ensure() {
+	if u.attrs == nil {
+		u.attrs = make(map[string]any)
+	}
+}
+
 // PrimaryLocale sets the app's primary locale (e.g. "en-US").
 func (u *AppUpdate) PrimaryLocale(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["primaryLocale"] = v
 	return u
 }
@@ -116,13 +127,33 @@ func (u *AppUpdate) PrimaryLocale(v string) *AppUpdate {
 // circumstances; most bundle-id edits must go through the Bundle IDs
 // endpoint instead.
 func (u *AppUpdate) BundleId(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["bundleId"] = v
+	return u
+}
+
+// AccessibilityUrl sets the accessibility declaration URL for the app.
+func (u *AppUpdate) AccessibilityUrl(v string) *AppUpdate {
+	u.ensure()
+	u.attrs["accessibilityUrl"] = v
+	return u
+}
+
+// StreamlinedPurchasingEnabled toggles streamlined purchasing for the app.
+func (u *AppUpdate) StreamlinedPurchasingEnabled(v bool) *AppUpdate {
+	u.ensure()
+	u.attrs["streamlinedPurchasingEnabled"] = v
 	return u
 }
 
 // AvailableInNewTerritories toggles automatic availability in newly
 // launched App Store territories.
+//
+// Deprecated: Apple removed availableInNewTerritories from PATCH /v1/apps/{id}
+// (moved to /v2/appAvailabilities); sending it against Apple's current API
+// returns HTTP 409 ENTITY_ERROR.ATTRIBUTE.UNKNOWN.
 func (u *AppUpdate) AvailableInNewTerritories(v bool) *AppUpdate {
+	u.ensure()
 	u.attrs["availableInNewTerritories"] = v
 	return u
 }
@@ -130,6 +161,7 @@ func (u *AppUpdate) AvailableInNewTerritories(v bool) *AppUpdate {
 // ContentRightsDeclaration sets the app's content-rights declaration,
 // e.g. "USES_THIRD_PARTY_CONTENT" or "DOES_NOT_USE_THIRD_PARTY_CONTENT".
 func (u *AppUpdate) ContentRightsDeclaration(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["contentRightsDeclaration"] = v
 	return u
 }
@@ -137,6 +169,7 @@ func (u *AppUpdate) ContentRightsDeclaration(v string) *AppUpdate {
 // SubscriptionStatusUrl sets the server-notifications v2 URL for
 // production subscription status updates.
 func (u *AppUpdate) SubscriptionStatusUrl(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["subscriptionStatusUrl"] = v
 	return u
 }
@@ -144,12 +177,14 @@ func (u *AppUpdate) SubscriptionStatusUrl(v string) *AppUpdate {
 // SubscriptionStatusUrlVersion sets the version field paired with the
 // production subscription-status URL, e.g. "V2".
 func (u *AppUpdate) SubscriptionStatusUrlVersion(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["subscriptionStatusUrlVersion"] = v
 	return u
 }
 
 // SubscriptionStatusUrlForSandbox sets the sandbox subscription-status URL.
 func (u *AppUpdate) SubscriptionStatusUrlForSandbox(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["subscriptionStatusUrlForSandbox"] = v
 	return u
 }
@@ -157,6 +192,7 @@ func (u *AppUpdate) SubscriptionStatusUrlForSandbox(v string) *AppUpdate {
 // SubscriptionStatusUrlVersionForSandbox sets the version paired with
 // the sandbox subscription-status URL.
 func (u *AppUpdate) SubscriptionStatusUrlVersionForSandbox(v string) *AppUpdate {
+	u.ensure()
 	u.attrs["subscriptionStatusUrlVersionForSandbox"] = v
 	return u
 }
@@ -164,19 +200,20 @@ func (u *AppUpdate) SubscriptionStatusUrlVersionForSandbox(v string) *AppUpdate 
 // Set applies an arbitrary attribute key/value pair. Use this for
 // fields not yet covered by a dedicated setter.
 func (u *AppUpdate) Set(key string, value any) *AppUpdate {
+	u.ensure()
 	u.attrs[key] = value
 	return u
 }
 
 // IsEmpty reports whether the update contains no attribute changes.
-func (u *AppUpdate) IsEmpty() bool { return len(u.attrs) == 0 }
+func (u *AppUpdate) IsEmpty() bool { return u == nil || len(u.attrs) == 0 }
 
 // Update applies the given attribute changes to the app with the given
 // resource id. Apple returns the updated resource on success.
 //
 // See https://developer.apple.com/documentation/appstoreconnectapi/modify_an_app
 func (s *AppsService) Update(ctx context.Context, id string, update *AppUpdate) (*App, error) {
-	if id == "" {
+	if isBlank(id) {
 		return nil, &ClientError{Message: "Apps.Update: id is required"}
 	}
 	if update == nil || update.IsEmpty() {
@@ -190,7 +227,7 @@ func (s *AppsService) Update(ctx context.Context, id string, update *AppUpdate) 
 		},
 	}
 	var doc Document[AppAttributes]
-	if err := s.svc.do(ctx, "PATCH", "/v1/apps/"+id, nil, body, &doc); err != nil {
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/apps", id), nil, body, &doc); err != nil {
 		return nil, err
 	}
 	return doc.AsResource()

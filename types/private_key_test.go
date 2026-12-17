@@ -67,4 +67,16 @@ func TestParsePrivateKey(t *testing.T) {
 			t.Error("expected error for unsupported key type")
 		}
 	})
+	t.Run("non_p256_curve_rejected", func(t *testing.T) {
+		p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParsePrivateKey(mustPKCS8PEM(t, p384)); err == nil {
+			t.Error("expected PKCS#8 P-384 key to be rejected")
+		}
+		if _, err := ParsePrivateKey(mustECPEM(t, p384)); err == nil {
+			t.Error("expected SEC1 P-384 key to be rejected")
+		}
+	})
 }

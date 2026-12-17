@@ -29,7 +29,7 @@ Go Apple SDK 是一个覆盖 Apple 开发者生态两套核心 API 的 Go SDK，
 go get github.com/godrealms/go-apple-sdk/v2
 ```
 
-需要 Go 1.25 及以上（`go.mod` 声明 `go 1.25.0`；使用了泛型和新版 `slices` 行为）。
+需要 Go 1.24 及以上（`go.mod` 声明 `go 1.24.0`）。
 
 ## 目录
 
@@ -164,18 +164,13 @@ for _, transaction := range history.SignedTransactions {
 ### 5. 发送消费信息
 
 ```go
-err := AppStoreServer.SendConsumptionInformation(ctx, client, "TRANSACTION_ID", &AppStoreServer.ConsumptionRequest{
-    AccountTenure:            0,
-    AppAccountToken:          "",
-    ConsumptionStatus:        0,
-    CustomerConsented:        true,
-    DeliveryStatus:           0,
-    LifetimeDollarsPurchased: 0,
-    LifetimeDollarsRefunded:  0,
-    Platform:                 1,
-    PlayTime:                 0,
-    SampleContentProvided:    false,
-    UserStatus:               0,
+consumptionPct := int32(50000) // 50% (milliunits: 0–100000；自动续期订阅设为 nil)
+err := AppStoreServer.SendConsumptionInformationV2(ctx, client, "TRANSACTION_ID", &AppStoreServer.ConsumptionRequestV2{
+    CustomerConsented:     true,
+    DeliveryStatus:        types.DeliveryStatusV2Delivered,
+    SampleContentProvided: false,
+    ConsumptionPercentage: &consumptionPct,
+    RefundPreference:      types.RefundPreferenceV2Decline,
 })
 ```
 
@@ -280,7 +275,7 @@ payload, err := AppStoreNotifications.SignedPayload(raw).DecodedPayloadWith(v)
 
 ### 分页
 
-所有 `List*` 方法都有同名的 `*Iterator` / `*ListAll` 变体：
+所有 `List*` 方法都提供对应的 `*Iterator` 与 `*All`（如 `ListAll` / `ListForAppAll`）变体：
 
 ```go
 // 一次性全量消费（慎用，会把所有页加载进内存）
@@ -289,7 +284,7 @@ all, err := svc.Apps().ListAll(ctx, AppStoreConnect.NewQuery().Limit(200))
 // 或者使用 Paginator 手动翻页
 it := svc.Apps().ListIterator(AppStoreConnect.NewQuery().Limit(200))
 for it.Next(ctx) {
-    for _, app := range it.Page() {
+    for _, app := range it.Page().Data {
         process(app)
     }
 }
@@ -343,11 +338,11 @@ svc := AppStoreConnect.New(AppStoreConnect.Config{
 | Users | `svc.Users()` | `/v1/users` | 团队成员角色 / 可见性管理 |
 | UserInvitations | `svc.UserInvitations()` | `/v1/userInvitations` | 邀请新成员，支持 `visibleApps` |
 | AppStoreVersions | `svc.AppStoreVersions()` | `/v1/appStoreVersions` + `/relationships/build` | 版本 CRUD 与构建绑定 |
-| AppStoreVersionSubmissions | `svc.AppStoreVersionSubmissions()` | `/v1/appStoreVersionSubmissions` | 提交 / 撤回审核 |
+| ReviewSubmissions | `svc.ReviewSubmissions()` | `/v1/reviewSubmissions`, `/v1/reviewSubmissionItems` | 提交 / 撤回审核（OpenAPI 4.3 现行标准） |
 | AppStoreVersionLocalizations | `svc.AppStoreVersionLocalizations()` | `/v1/appStoreVersionLocalizations` | 多语言元数据（描述、关键词、Release Notes...） |
 | AppScreenshotSets | `svc.AppScreenshotSets()` | `/v1/appScreenshotSets` | 按 `screenshotDisplayType` 分组 |
 | AppScreenshots | `svc.AppScreenshots()` | `/v1/appScreenshots` + S3 upload | 一体化 `Upload()` 封装 Apple 的 reservation → PUT → MD5 commit |
-| InAppPurchases | `svc.InAppPurchases()` | `/v1/inAppPurchasesV2` | 非订阅内购商品管理 |
+| InAppPurchases | `svc.InAppPurchases()` | `/v2/inAppPurchases`, `/v1/apps/{id}/inAppPurchasesV2` | 非订阅内购商品管理 |
 | SubscriptionGroups | `svc.SubscriptionGroups()` | `/v1/subscriptionGroups` | 订阅组容器 |
 
 ### 常用场景示例
@@ -379,7 +374,11 @@ if _, err := svc.AppStoreVersionLocalizations().Create(ctx, AppStoreConnect.Crea
     return err
 }
 
-if _, err := svc.AppStoreVersionSubmissions().Submit(ctx, ver.Id); err != nil {
+if _, err := svc.ReviewSubmissions().SubmitVersion(ctx, AppStoreConnect.SubmitVersionRequest{
+    AppID:     appID,
+    VersionID: ver.Id,
+    Platform:  "IOS",
+}); err != nil {
     return err
 }
 ```
@@ -392,7 +391,9 @@ shot, err := svc.AppScreenshots().Upload(ctx, screenshotSetID, "hero-6.7.png", p
 if err != nil {
     return err
 }
-log.Printf("screenshot %s delivered at %s", shot.Id, shot.Attributes.ImageAsset.TemplateURL)
+if shot.Attributes != nil && shot.Attributes.ImageAsset != nil {
+    log.Printf("screenshot %s delivered at %s", shot.Id, shot.Attributes.ImageAsset.TemplateURL)
+}
 ```
 
 `Upload` 内部会：

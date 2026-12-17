@@ -84,3 +84,14 @@ func TestNewConfig_PreservesFullPEM(t *testing.T) {
 		})
 	}
 }
+
+func TestNewConfig_EmptyPrivateKeyStaysEmpty(t *testing.T) {
+	cfg := NewConfig("kid", "iss", "bid", "   ")
+	if cfg.PrivateKey != "" {
+		t.Fatalf("expected empty PrivateKey, got %q", cfg.PrivateKey)
+	}
+	_, err := types.ParsePrivateKey(cfg.PrivateKey)
+	if err == nil || !strings.Contains(err.Error(), "empty key") {
+		t.Fatalf("expected clear empty-key error, got %v", err)
+	}
+}

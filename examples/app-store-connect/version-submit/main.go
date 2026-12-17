@@ -59,13 +59,17 @@ func main() {
 	}
 	log.Printf("localization %s created (%s)", loc.Id, loc.Attributes.Locale)
 
-	// 4. Submit for review — programmatic equivalent of the
-	//    "Submit for Review" button in App Store Connect.
-	sub, err := svc.AppStoreVersionSubmissions().Submit(ctx, ver.Id)
+	// 4. Submit for review via the modern reviewSubmissions workflow
+	//    (Create draft submission -> Add version item -> Confirm).
+	sub, err := svc.ReviewSubmissions().SubmitVersion(ctx, AppStoreConnect.SubmitVersionRequest{
+		AppID:     appID,
+		VersionID: ver.Id,
+		Platform:  "IOS",
+	})
 	if err != nil {
 		fatal("submit for review", err)
 	}
-	log.Printf("submission %s queued — Apple will notify via email", sub.Id)
+	log.Printf("submission %s queued (state=%s) — Apple will notify via email", sub.Id, sub.Attributes.State)
 }
 
 func fatal(label string, err error) {

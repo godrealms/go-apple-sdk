@@ -69,3 +69,43 @@ func TestSignAppStoreConnectToken_Unscoped(t *testing.T) {
 		t.Errorf("token lifetime %ds out of Apple's (0, 20min] window", d)
 	}
 }
+
+func TestGenerateAppStoreConnectAuthorizationJWT_NormalizesFullURL(t *testing.T) {
+	c := NewClient(false, "KID123", "ISS456", "com.example.app", testPrivateKeyPEM(t))
+	auth, err := c.GenerateAppStoreConnectAuthorizationJWT("GET", "https://api.appstoreconnect.apple.com/v1/apps?limit=10")
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	tok, _, err := jwt.NewParser().ParseUnverified(strings.TrimPrefix(auth, "Bearer "), jwt.MapClaims{})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	claims := tok.Claims.(jwt.MapClaims)
+	scopes, ok := claims["scope"].([]any)
+	if !ok || len(scopes) != 1 || scopes[0] != "GET /v1/apps?limit=10" {
+		t.Fatalf("scope = %#v, want [\"GET /v1/apps?limit=10\"]", claims["scope"])
+	}
+
+	// Lowercase method and relative path without leading slash are normalized.
+	auth2, err := c.GenerateAppStoreConnectAuthorizationJWT("get", "v1/apps")
+	if err != nil {
+		t.Fatalf("sign relative: %v", err)
+	}
+	tok2, _, err := jwt.NewParser().ParseUnverified(strings.TrimPrefix(auth2, "Bearer "), jwt.MapClaims{})
+	if err != nil {
+		t.Fatalf("parse relative: %v", err)
+	}
+	scopes2 := tok2.Claims.(jwt.MapClaims)["scope"].([]any)
+	if len(scopes2) != 1 || scopes2[0] != "GET /v1/apps" {
+		t.Fatalf("scope = %#v, want [\"GET /v1/apps\"]", scopes2)
+	}
+
+	// Nil receiver returns error instead of panicking.
+	var nilClient *Client
+	if _, err := nilClient.GenerateAppStoreServerAuthorizationJWT(); err == nil {
+		t.Error("expected error on nil receiver for server JWT")
+	}
+	if _, err := nilClient.GenerateAppStoreConnectAuthorizationJWT("GET", "/v1/apps"); err == nil {
+		t.Error("expected error on nil receiver for ASC JWT")
+	}
+}

@@ -32,32 +32,56 @@ func main() {
 	}
 	log.Println("NotificationType: ", notifications.NotificationType)
 	log.Println("Subtype: ", notifications.Subtype)
-	log.Println("Summary: ", notifications.Summary)
 	log.Println("Version: ", notifications.Version)
 	log.Println("SignedDate: ", notifications.SignedDate)
 	log.Println("NotificationUUID: ", notifications.NotificationUUID)
 
-	log.Println("ExternalPurchaseToken.ExternalPurchaseId: ", notifications.ExternalPurchaseToken.ExternalPurchaseId)
-	log.Println("ExternalPurchaseToken.TokenCreationDate: ", notifications.ExternalPurchaseToken.TokenCreationDate)
-	log.Println("ExternalPurchaseToken.AppAppleId: ", notifications.ExternalPurchaseToken.AppAppleId)
-	log.Println("ExternalPurchaseToken.BundleId: ", notifications.ExternalPurchaseToken.BundleId)
-
-	log.Println("Data.AppAppleId: ", notifications.Data.AppAppleId)
-	log.Println("Data.BundleId: ", notifications.Data.BundleId)
-	log.Println("Data.BundleVersion: ", notifications.Data.BundleVersion)
-	log.Println("Data.ConsumptionRequestReason: ", notifications.Data.ConsumptionRequestReason)
-	log.Println("Data.Environment: ", notifications.Data.Environment)
-	log.Println("Data.Status: ", notifications.Data.Status)
-
-	renewalInfo, renewalInfoErr := notifications.Data.SignedRenewalInfo.Decrypt()
-	if renewalInfoErr != nil {
-		log.Fatal(renewalInfoErr)
+	if notifications.HasSummary() {
+		log.Printf("Summary: %+v\n", notifications.Summary)
 	}
-	log.Printf("Data.SignedRenewalInfo: %+v\n", renewalInfo)
 
-	transaction, transactionErr := notifications.Data.SignedTransactionInfo.Decrypt()
-	if transactionErr != nil {
-		log.Fatal(transactionErr)
+	if notifications.HasExternalPurchaseToken() {
+		log.Println("ExternalPurchaseToken.ExternalPurchaseId: ", notifications.ExternalPurchaseToken.ExternalPurchaseId)
+		log.Println("ExternalPurchaseToken.TokenCreationDate: ", notifications.ExternalPurchaseToken.TokenCreationDate)
+		log.Println("ExternalPurchaseToken.AppAppleId: ", notifications.ExternalPurchaseToken.AppAppleId)
+		log.Println("ExternalPurchaseToken.BundleId: ", notifications.ExternalPurchaseToken.BundleId)
 	}
-	log.Printf("Data.SignedTransactionInfo: %+v\n", transaction)
+
+	if notifications.HasAppData() {
+		log.Println("AppData.AppAppleId: ", notifications.AppData.AppAppleId)
+		log.Println("AppData.BundleId: ", notifications.AppData.BundleId)
+		log.Println("AppData.Environment: ", notifications.AppData.Environment)
+		if notifications.AppData.SignedAppTransactionInfo != "" {
+			appTx, appTxErr := notifications.AppData.SignedAppTransactionInfo.Decrypt()
+			if appTxErr != nil {
+				log.Fatal(appTxErr)
+			}
+			log.Printf("AppData.SignedAppTransactionInfo: %+v\n", appTx)
+		}
+	}
+
+	if notifications.HasData() {
+		log.Println("Data.AppAppleId: ", notifications.Data.AppAppleId)
+		log.Println("Data.BundleId: ", notifications.Data.BundleId)
+		log.Println("Data.BundleVersion: ", notifications.Data.BundleVersion)
+		log.Println("Data.ConsumptionRequestReason: ", notifications.Data.ConsumptionRequestReason)
+		log.Println("Data.Environment: ", notifications.Data.Environment)
+		log.Println("Data.Status: ", notifications.Data.Status)
+
+		if notifications.Data.SignedRenewalInfo != "" {
+			renewalInfo, renewalInfoErr := notifications.Data.SignedRenewalInfo.Decrypt()
+			if renewalInfoErr != nil {
+				log.Fatal(renewalInfoErr)
+			}
+			log.Printf("Data.SignedRenewalInfo: %+v\n", renewalInfo)
+		}
+
+		if notifications.Data.SignedTransactionInfo != "" {
+			transaction, transactionErr := notifications.Data.SignedTransactionInfo.Decrypt()
+			if transactionErr != nil {
+				log.Fatal(transactionErr)
+			}
+			log.Printf("Data.SignedTransactionInfo: %+v\n", transaction)
+		}
+	}
 }

@@ -3,6 +3,63 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。自 `v2.0.0` 起模块路径为
 `github.com/godrealms/go-apple-sdk/v2`，import 需相应更新。
 
+## Unreleased
+
+### 全仓深度代码审查与工程加固批次（2026-12-17）
+
+#### Added
+
+- **`AppStoreConnect.ReviewSubmissionsService`**（`svc.ReviewSubmissions()`）：新增 Apple 现行推荐的提审工作流（`Create`、`Get`、`ListForApp`、`ListForAppIterator`、`AddVersionItem`、`Submit`、`Cancel` 以及一站式 `SubmitVersion` 助手），替代 Apple OpenAPI 已废弃的 `POST /v1/appStoreVersionSubmissions`（原 `AppStoreVersionSubmissionsService` 保留向后兼容并标注 `Deprecated`）。
+- **根 `Client` 可观测性与传输配置项**：新增 `WithTimeout`（支持 `WithTimeout(0)` 交由单请求 `context.Context` 控制长传/流式超时）、`WithRetry`、`WithDebugLogging`、`WithErrorLogger`、`WithASCLogger`、`WithASCRetry`、`WithMiddleware`；`RequestParams` 新增无状态 `Service` 字段；新增结构化 `*ServerAPIError`（支持 `errors.As` 读取 `StatusCode`、`ErrorCode`、`RawErrorCode`、`ErrorMessage`、`Details`、`RawBody`）。
+- **`AppStoreConnect` 重试、限流与流式报表能力**：`AppStoreConnect.Config` 新增 `MaxRetries`、`RetryBaseDelay`、`MaxRetryWait`、`MaxResponseBytes` 与 `Logger` 钩子；`ReportsService` 新增流式下载接口 `DownloadSalesReportStream` 与 `DownloadFinanceReportStream`。
+- **App Store Server Notifications V2 与 JWS 最新协议对齐**：
+  - 新增 `types.JWSAppTransaction` 与 `types.AppTransactionDecodedPayload`（支持 `ONE_TIME_CHARGE` 通知的 `appData.signedAppTransactionInfo` 验签解码）；
+  - `V2.ResponseBodyV2DecodedPayload` 新增 `Summary`（`RENEWAL_EXTENSION` + `SUMMARY`）与 `AppData`（`ONE_TIME_CHARGE`）载体及 `HasData()` / `HasSummary()` / `HasAppData()` 辅助方法；
+  - `JWSTransactionDecodedPayload` 补齐 `appTransactionId`、`offerPeriod`、`price`、`currency`、`isUpgraded`、`revocationType`、`revocationPercentage` 等字段；`JWSRenewalInfoDecodedPayload` 补齐 `appAccountToken`、`appTransactionId`、`currency`、`eligibleWinBackOfferIds`、`offerPeriod`、`renewalPrice`；
+  - `types` 枚举新增 `NOTIFICATION_TYPE_RESCIND_CONSENT`、`NOTIFICATION_TYPE_ONE_TIME_CHARGE`、`SUBTYPE_UNREPORTED`、`SUBTYPE_ACTIVE_TOKEN_REMINDER` 等常量。
+
+#### Fixed
+
+- **私钥解析与 JWT 缓存复用**：根 `Client` 缓存 `*ecdsa.PrivateKey` 以及有效期内的 App Store Server JWT / App Store Connect 无作用域 JWT；`Client.AppStoreConnect()` 改为 `sync.Once` 共享底层连接池并继承 `WithServiceBaseURL` 与自定义超时；修复遗留 `Client.Request` 访问 `AppStoreConnectClient` 时带查询参数导致 `scope` 签名 401 的问题，并规范化 `GenerateAppStoreConnectAuthorizationJWT` 的 `method`/`endpoint`。
+- **Resty 响应解码、退避重试与请求体回放**：
+  - 修复 Resty 对非 JSON/XML `Content-Type`（如代理/WAF 返回 `200 OK` `text/html` 或漏设 `Content-Type` 被嗅探为 `text/plain`）静默跳过 `Result` 反序列化并返回 `nil` 错误的问题；
+  - 修复 Resty 内部 `RetryWaitTime` 下限将 `Retry-After: 0` / `1` 强行抬高至默认 `3s` 的问题；统一限制仅幂等 HTTP 方法（`GET`/`HEAD`/`OPTIONS`/`PUT`/`DELETE`）对 `429`/`502`/`503`/`504` 与瞬时传输层 `*url.Error` 重试，并在 `Retry-After` 超上限或超出 `ctx.Deadline()` 时立即失败返回；
+  - 修复幂等 `PUT` 携带 `io.Reader` 请求体在重试或 `307`/`308` 重定向时被耗尽发出 0 字节空包的问题；
+  - 修复 `QueryParams` 对 SDK 具名类型、切片及值类型 `[N]byte` 数组的编码，消除 typed-nil `Body`/`Result` 指针与 `nil` `ClientOption` 触发的反射 panic。
+- **JWS 证书链验签与解码边界**：
+  - 修正过期错误分级顺序：先在叶子证书有效期窗口内校验完整证书链与 Apple OID，仅当真实 Apple 链合法但当前时间已过期时才归类为 `ReasonExpired`（伪造链或空探针链准确返回 `ReasonChain`）；
+  - 严格校验 ES256 原始签名固定 64 字节（`r||s`）并拒绝 `r == 0` 或 `s == 0`；拒绝顶层 `null` 或空 JSON 签名载荷（返回 `ReasonStructure`）；复用 SHA-256 哈希器减少热路径分配。
+- **App Store Connect 服务与分页器**：
+  - 修复 `ReportsService` 在标准库自动解压与 `Content-Type: application/a-gzip` 组合下的双重 gunzip 报错与魔数嗅探；修复 `boundedStreamReader` 在触达 `MaxResponseBytes` 边界遇到 `(0, nil)` 读取时可能漏检超限流的问题；
+  - 修复 `Paginator` 不支持带查询参数的相对 `links.next` 链接问题，并增加循环分页链接检测；
+  - `UsersService.Update` 补齐 `VisibleApps(...)` 关系更新与非粘滞链式角色校验；`AppScreenshotsService` 补齐空文件预检并在分片上传失败时保留 `APIError.RawBody`；`InAppPurchasesService.Create` 补齐 `ProductID` 必填校验；
+  - 全仓 `app-store-connect`（18 个 Service）与 `app-store-server` 统一校验空字符串/纯空白路径 ID，并为所有导出错误类型、`Document`、`Paginator`、`VerificationError` 补齐 nil receiver 安全保护。
+- **`internal/cmd/gen-asc` 代码生成器**：支持多版本路径（`/v1`、`/v2`、`/v3`、`/v10` 数值版本号比较、优先保留非废弃最高版本、跨碰撞桶稳定去重），修复 `naming.ToPascal` 数字接缩写词命名（如 `v2Url` → `V2URL`）及 `-apply-skip=false` 页脚统计输出。
+
+#### Security
+
+- **重定向降级阻断与凭证剥离**：`AppStoreConnect.NewSafeHTTPClient` 与根 `Client` Resty 重定向策略统一阻断整条重定向链任意跳的 `HTTPS -> HTTP` 明文降级，并在跨源/跨协议跳转时自动剥离 `Authorization`、`Cookie`、`Proxy-Authorization`。
+- **跨源请求与路径穿越防护**：`AppStoreConnect` 的 `resolveURL`（含分页 `links.next`）严格校验同源与反向代理 `BaseURL` 路径前缀边界，拒绝 `.` / `..`（含 `%2e` 编码）穿越；HTTPS 模式下 `ExecuteUploadOperations` 拒绝明文 HTTP 上传地址；根 `Client.Request` 新增 `validateRequestPath` 及 `PathParams` / `RawPathParams` 校验，拦截跨源 URL、协议相对 URL（`//`）、fragment 及路径穿越段。
+- **内存上限保护与日志全量脱敏**：根 `Client` 与 `AppStoreConnect` 全链路（JSON、报表、流式错误响应、分片上传响应）默认启用 64 MiB 响应体上限防止恶意大包 OOM；默认关闭库内标准库 `log` 噪音与 Resty 默认 `Stderr` 输出；诊断日志补齐响应头 `Set-Cookie` 与非规范大小写敏感头的全量 `[REDACTED]` 脱敏。
+
+#### Engineering & Tests
+
+- **CI 与工具链**：`govulncheck` 工作流升级使用 `go-version: stable` 运行漏洞扫描（同时保留 `go.mod` 的 `go 1.24.0` 最低版本兼容）；`ci.yml` 固定 `lint` 任务为 `go-version: "1.26.x"` 以匹配 `golangci-lint v2.12.1`，并在 Windows `go mod tidy` 校验步骤显式声明 `shell: bash`；加固 `scripts/update-spec.sh` 并为 `scripts/*.sh` 赋予可执行权限；同步更新 `README.md` 与 `examples/`。
+- **测试覆盖率**：新增 OpenAPI 4.3 契约测试与全量边界回归测试（根包 `79.0%`、`app-store-connect` `82.1%`、`app-store-server` `78.7%`、`app-store-server-notifications` `100.0%`、`jws` `92.6%`、`gen-asc/parser` `91.7%`）。
+
+## v2.1.1 - 2026-12-16
+
+### Changed
+
+- 构建兼容：将 `go.mod` 最低 Go 版本要求下调至 `go 1.24.0`（同步 `golang.org/x/net v0.48.0`），兼顾下游 Go 1.24 环境接入与跨平台 CI 测试（Windows LF 行尾与 `bash` 覆盖率脚本修正）。
+
+## v2.1.0 - 2026-12-16
+
+### Added
+
+- `app-store-server`：新增 `SendConsumptionInformationV2`（App Store Server API V2 消费信息上报接口）及配套 `DeliveryStatus` / `RefundPreference` V2 枚举常量与单元测试。
+- `jws`：正式提交内嵌的 `jws/apple_root_ca_g3.pem`（Apple Root CA - G3 根证书），确保 `go get` 模块分发开箱即用。
+
 ## v2.0.0 - 2026-07-08
 
 > **破坏性发布**：模块路径迁移到 `github.com/godrealms/go-apple-sdk/v2`。升级请将所有
