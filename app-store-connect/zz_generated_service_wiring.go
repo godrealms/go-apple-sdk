@@ -146,6 +146,7 @@ type generatedServices struct {
 	genPassTypeIds                                     *PassTypeIdsService
 	genPreReleaseVersions                              *PreReleaseVersionsService
 	genPromotedPurchases                               *PromotedPurchasesService
+	genReviewSubmissionItems                           *ReviewSubmissionItemsService
 	genRoutingAppCoverages                             *RoutingAppCoveragesService
 	genSandboxTesters                                  *SandboxTestersService
 	genSandboxTestersClearPurchaseHistoryRequest       *SandboxTestersClearPurchaseHistoryRequestService
@@ -318,6 +319,7 @@ func (s *Service) initGeneratedServices() {
 	s.genPassTypeIds = &PassTypeIdsService{svc: s}
 	s.genPreReleaseVersions = &PreReleaseVersionsService{svc: s}
 	s.genPromotedPurchases = &PromotedPurchasesService{svc: s}
+	s.genReviewSubmissionItems = &ReviewSubmissionItemsService{svc: s}
 	s.genRoutingAppCoverages = &RoutingAppCoveragesService{svc: s}
 	s.genSandboxTesters = &SandboxTestersService{svc: s}
 	s.genSandboxTestersClearPurchaseHistoryRequest = &SandboxTestersClearPurchaseHistoryRequestService{svc: s}
@@ -966,6 +968,11 @@ func (s *Service) PreReleaseVersions() *PreReleaseVersionsService { return s.gen
 
 // PromotedPurchases returns the PromotedPurchasesService sub-service for the "promotedPurchases" resource.
 func (s *Service) PromotedPurchases() *PromotedPurchasesService { return s.genPromotedPurchases }
+
+// ReviewSubmissionItems returns the ReviewSubmissionItemsService sub-service for the "reviewSubmissionItems" resource.
+func (s *Service) ReviewSubmissionItems() *ReviewSubmissionItemsService {
+	return s.genReviewSubmissionItems
+}
 
 // RoutingAppCoverages returns the RoutingAppCoveragesService sub-service for the "routingAppCoverages" resource.
 func (s *Service) RoutingAppCoverages() *RoutingAppCoveragesService { return s.genRoutingAppCoverages }

@@ -2,56 +2,69 @@
 #
 # 这些路径由手写精品 Service 覆盖，generator 跳过不生成。
 # 新增手写 Service 时同步追加到这里；删除手写 Service 时从这里移除。
-# 条目粒度 = OpenAPI 资源名（lowerCamel），支持两种行格式（详见 skip.go）：
+# 条目粒度 = OpenAPI 资源名（lowerCamel），支持三种行格式（详见 skip.go）：
 #   resource                        — 跳整个资源
-#   resource path-pattern           — 跳该资源下匹配 path 的 op（支持 "/*" 前缀）
+#   resource path-pattern           — 跳该资源下匹配 path 的所有方法（支持 "/*" 前缀）
+#   resource METHOD path-pattern    — 仅跳该资源下匹配 METHOD + path 的单个操作
 #
 # 对于手写 hub 资源（apps / builds / appStoreVersions 等），这里仅跳过手写已实现的
-# 基础路径，其余 sub-path 会自动生成到对应的手写 *<Name>Service 上，实现 100% 全量覆盖。
+# 具体操作，其余 sub-path 与未手写的方法会自动生成，实现 100%（1,208/1,208）全量覆盖。
 
-# AppsService (/v1/apps, /v1/apps/{id})
+# AppsService (GET /v1/apps, GET/PATCH /v1/apps/{id})
 apps /v1/apps
 apps /v1/apps/{id}
 
-# AppStoreVersionsService (/v1/appStoreVersions, /v1/appStoreVersions/{id}, relationships/build)
+# AppStoreVersionsService (POST /v1/appStoreVersions, GET/PATCH/DELETE /v1/appStoreVersions/{id}, PATCH relationships/build)
 appStoreVersions /v1/appStoreVersions
 appStoreVersions /v1/appStoreVersions/{id}
-appStoreVersions /v1/appStoreVersions/{id}/relationships/build
+appStoreVersions PATCH /v1/appStoreVersions/{id}/relationships/build
 
 # AppStoreVersionSubmissionsService (legacy 1-op resource, fully hand-written)
 appStoreVersionSubmissions
 
-# AppStoreVersionLocalizationsService
+# AppStoreVersionLocalizationsService (POST, GET/PATCH/DELETE)
 appStoreVersionLocalizations /v1/appStoreVersionLocalizations
 appStoreVersionLocalizations /v1/appStoreVersionLocalizations/{id}
 
-# ReviewSubmissionsService (covers reviewSubmissions base + items, and all of reviewSubmissionItems)
+# ReviewSubmissionsService (covers reviewSubmissions base + items, and reviewSubmissionItems POST/DELETE)
 reviewSubmissions /v1/reviewSubmissions
 reviewSubmissions /v1/reviewSubmissions/{id}
 reviewSubmissions /v1/reviewSubmissions/{id}/items
-reviewSubmissionItems
+reviewSubmissionItems POST /v1/reviewSubmissionItems
+reviewSubmissionItems DELETE /v1/reviewSubmissionItems/{id}
 
 # AppScreenshotSetsService + AppScreenshotsService
 appScreenshotSets /v1/appScreenshotSets
 appScreenshotSets /v1/appScreenshotSets/{id}
 appScreenshots
 
-# BuildsService
+# BuildsService (GET /v1/builds, GET/PATCH /v1/builds/{id})
 builds /v1/builds
 builds /v1/builds/{id}
 
 # BetaGroupsService + BetaTesterInvitationsService
+# Hand-written BetaGroupsService covers GET/POST /v1/betaGroups, GET/DELETE /v1/betaGroups/{id},
+# and POST/DELETE on relationships/builds & relationships/betaTesters (PATCH & GET relationships are generated).
 betaGroups /v1/betaGroups
-betaGroups /v1/betaGroups/{id}
-betaGroups /v1/betaGroups/{id}/relationships/builds
-betaGroups /v1/betaGroups/{id}/relationships/betaTesters
+betaGroups GET /v1/betaGroups/{id}
+betaGroups DELETE /v1/betaGroups/{id}
+betaGroups POST /v1/betaGroups/{id}/relationships/builds
+betaGroups DELETE /v1/betaGroups/{id}/relationships/builds
+betaGroups POST /v1/betaGroups/{id}/relationships/betaTesters
+betaGroups DELETE /v1/betaGroups/{id}/relationships/betaTesters
 betaTesterInvitations
 
-# BundleIDsService + CertificatesService + ProfilesService
+# BundleIDsService (GET/POST /v1/bundleIds, GET/DELETE /v1/bundleIds/{id}; PATCH is generated)
 bundleIds /v1/bundleIds
-bundleIds /v1/bundleIds/{id}
+bundleIds GET /v1/bundleIds/{id}
+bundleIds DELETE /v1/bundleIds/{id}
+
+# CertificatesService (GET/POST /v1/certificates, GET/DELETE /v1/certificates/{id}; PATCH is generated)
 certificates /v1/certificates
-certificates /v1/certificates/{id}
+certificates GET /v1/certificates/{id}
+certificates DELETE /v1/certificates/{id}
+
+# ProfilesService (GET/POST /v1/profiles, GET/DELETE /v1/profiles/{id})
 profiles /v1/profiles
 profiles /v1/profiles/{id}
 

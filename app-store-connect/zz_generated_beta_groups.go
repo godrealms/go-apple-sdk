@@ -5,6 +5,23 @@ package AppStoreConnect
 
 import "context"
 
+// Update calls PATCH /v1/betaGroups/{id}.
+//
+// PATCH /v1/betaGroups/{id}
+func (s *BetaGroupsService) Update(ctx context.Context, id string, body *BetaGroupUpdateRequest) (*BetaGroupResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "BetaGroups.Update: id is required"}
+	}
+	if body == nil {
+		return nil, &ClientError{Message: "BetaGroups.Update: body is required"}
+	}
+	var out BetaGroupResponse
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/betaGroups", id), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetApp calls GET /v1/betaGroups/{id}/app.
 //
 // GET /v1/betaGroups/{id}/app
@@ -140,6 +157,34 @@ func (s *BetaGroupsService) GetRelationshipsBetaRecruitmentCriterionCompatibleBu
 	}
 	var out BetaGroupBetaRecruitmentCriterionCompatibleBuildCheckLinkageResponse
 	if err := s.svc.do(ctx, "GET", buildPath("/v1/betaGroups", id, "relationships", "betaRecruitmentCriterionCompatibleBuildCheck"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetRelationshipsBetaTesters calls GET /v1/betaGroups/{id}/relationships/betaTesters.
+//
+// GET /v1/betaGroups/{id}/relationships/betaTesters
+func (s *BetaGroupsService) GetRelationshipsBetaTesters(ctx context.Context, id string, query *Query) (*BetaGroupBetaTestersLinkagesResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "BetaGroups.GetRelationshipsBetaTesters: id is required"}
+	}
+	var out BetaGroupBetaTestersLinkagesResponse
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/betaGroups", id, "relationships", "betaTesters"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetRelationshipsBuilds calls GET /v1/betaGroups/{id}/relationships/builds.
+//
+// GET /v1/betaGroups/{id}/relationships/builds
+func (s *BetaGroupsService) GetRelationshipsBuilds(ctx context.Context, id string, query *Query) (*BetaGroupBuildsLinkagesResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "BetaGroups.GetRelationshipsBuilds: id is required"}
+	}
+	var out BetaGroupBuildsLinkagesResponse
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/betaGroups", id, "relationships", "builds"), query, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

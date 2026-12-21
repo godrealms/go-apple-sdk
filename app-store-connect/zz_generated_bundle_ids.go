@@ -5,6 +5,23 @@ package AppStoreConnect
 
 import "context"
 
+// Update calls PATCH /v1/bundleIds/{id}.
+//
+// PATCH /v1/bundleIds/{id}
+func (s *BundleIDsService) Update(ctx context.Context, id string, body *BundleIDUpdateRequest) (*BundleIDResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "BundleIDs.Update: id is required"}
+	}
+	if body == nil {
+		return nil, &ClientError{Message: "BundleIDs.Update: body is required"}
+	}
+	var out BundleIDResponse
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/bundleIds", id), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetApp calls GET /v1/bundleIds/{id}/app.
 //
 // GET /v1/bundleIds/{id}/app

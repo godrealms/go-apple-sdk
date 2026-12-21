@@ -111,15 +111,46 @@ func TestSkip_PrefixGlob(t *testing.T) {
 	}
 }
 
-func TestLoad_RejectsThreeTokens(t *testing.T) {
-	// Format check: 3+ tokens on a non-comment line must error.
+func TestLoad_MethodLevelSkip(t *testing.T) {
 	tmp := t.TempDir()
-	path := filepath.Join(tmp, "bad.txt")
-	if err := writeFile(path, "apps GET /v1/apps\n"); err != nil {
+	path := filepath.Join(tmp, "method.txt")
+	content := "betaGroups GET /v1/betaGroups/{id}\nbetaGroups DELETE /v1/betaGroups/{id}\n"
+	if err := writeFile(path, content); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := Load(path); err == nil {
-		t.Fatal("expected error on 3-token line")
+	set, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !set.SkipOp("betaGroups", "GET", "/v1/betaGroups/{id}") {
+		t.Error("expected GET /v1/betaGroups/{id} to be skipped")
+	}
+	if !set.SkipOp("betaGroups", "DELETE", "/v1/betaGroups/{id}") {
+		t.Error("expected DELETE /v1/betaGroups/{id} to be skipped")
+	}
+	if set.SkipOp("betaGroups", "PATCH", "/v1/betaGroups/{id}") {
+		t.Error("expected PATCH /v1/betaGroups/{id} NOT to be skipped")
+	}
+	if set.Skip("betaGroups", "/v1/betaGroups/{id}") {
+		t.Error("method-agnostic Skip should not match method-specific rule")
+	}
+}
+
+func TestLoad_RejectsInvalidTokens(t *testing.T) {
+	tmp := t.TempDir()
+	for _, tc := range []struct {
+		name, content string
+	}{
+		{"invalid_method", "apps FOOBAR /v1/apps\n"},
+		{"four_tokens", "apps GET /v1/apps extra\n"},
+	} {
+		path := filepath.Join(tmp, tc.name+".txt")
+		if err := writeFile(path, tc.content); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Errorf("%s: expected error, got nil", tc.name)
+		}
 	}
 }
 

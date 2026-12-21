@@ -113,9 +113,9 @@ App Store Connect API 是一个极其庞大且复杂的 REST API 系统，包含
 
 - [x] **6.1 Generator 脚手架**：`internal/cmd/gen-asc/` 可运行，`go run ./internal/cmd/gen-asc -mode=list` 列出所有非 skip 的 Apple 资源；`-mode=dump-ir` 产出完整 IR JSON。vendor 了 Apple 官方 OpenAPI 4.3 spec 并用 SHA256 锁定。
 - [x] **6.2 类型生成**：扩展 `ir` 与 `parser` 解析全部 `components.schemas`（含 `$ref`、枚举、嵌套结构体提升、循环引用指针打断、手写类型复用），从 IR 生成 `app-store-connect/zz_generated_types.go`（4,067 个类型定义）。
-- [x] **6.3 Service 生成**：采用细粒度 per-path skip 策略，保留全部手写精品 Service 的 API 契约，为手写 hub 资源自动扩展剩余 sub-path 方法，为其余 169 个资源生成 `zz_generated_<resource>.go` 与 `zz_generated_service_wiring.go`。
+- [x] **6.3 Service 生成**：采用细粒度 per-method/path skip 策略，保留全部手写精品 Service 的 API 契约，为手写 hub 资源自动扩展剩余 sub-path 与未手写方法，为其余 170 个资源生成 `zz_generated_<resource>.go` 与 `zz_generated_service_wiring.go`。
 - [x] **6.4 Smoke test + Golden**：为每个生成方法自动生成 `zz_generated_<resource>_test.go` smoke test，生成确定性清单 `zz_generated_golden.json`，并新增手写 `app-store-connect/golden_test.go` 做 `TestGoldenFreshness`（SHA256 校验）与反射方法存在性校验。
-- [x] **6.5 首次全量 gen + 迭代修复**：完成全量生成（371 个生成文件、184 个资源、4,067 个类型），`go build ./...`、`go vet ./...`、`go test -race ./...`、`golangci-lint run ./...` 全部 0 告警通过，`app-store-connect` 包整体覆盖率 `70.3%`。
+- [x] **6.5 首次全量 gen + 迭代修复**：完成全量生成（373 个生成文件、185 个资源、4,067 个类型，1,134 生成 + 74 手写 = 1,208 / 1,208 全量覆盖），`go build ./...`、`go vet ./...`、`go test -race ./...`、`golangci-lint run ./...` 全部 0 告警通过，`app-store-connect` 包整体覆盖率 `70.3%`。
 - [x] **6.6 Makefile / go:generate / 文档**：新增 `make gen` / `make update-spec`、在 `app-store-connect/doc.go` 加入 `//go:generate` 指令，并更新 `README.md` 与本路线图。
 
 ---

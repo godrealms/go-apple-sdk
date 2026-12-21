@@ -292,6 +292,20 @@ func (s *AppStoreVersionsService) GetRelationshipsAppStoreVersionSubmission(ctx 
 	return &out, nil
 }
 
+// GetRelationshipsBuild calls GET /v1/appStoreVersions/{id}/relationships/build.
+//
+// GET /v1/appStoreVersions/{id}/relationships/build
+func (s *AppStoreVersionsService) GetRelationshipsBuild(ctx context.Context, id string, query *Query) (*AppStoreVersionBuildLinkageResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "AppStoreVersions.GetRelationshipsBuild: id is required"}
+	}
+	var out AppStoreVersionBuildLinkageResponse
+	if err := s.svc.do(ctx, "GET", buildPath("/v1/appStoreVersions", id, "relationships", "build"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetRelationshipsCustomerReviews calls GET /v1/appStoreVersions/{id}/relationships/customerReviews.
 //
 // GET /v1/appStoreVersions/{id}/relationships/customerReviews

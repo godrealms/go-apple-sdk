@@ -3,6 +3,22 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。自 `v2.0.0` 起模块路径为
 `github.com/godrealms/go-apple-sdk/v2`，import 需相应更新。
 
+## v2.3.1 - 2026-12-21
+
+### Fixed
+
+- **`internal/cmd/gen-asc/skip` 支持 HTTP Method 级跳过并补齐 7 个遗漏接口**：
+  - `skip.txt` 新增三段式规则 `resource METHOD path-pattern`（向后兼容 1 段和 2 段规则），`skip.Set` 新增 `SkipOp(resource, method, path)`。
+  - 修复此前按路径跳过导致 7 个未手写的 OpenAPI 4.3 operation 被一并过滤的问题，补齐生成：
+    - `AppStoreVersionsService.GetRelationshipsBuild`（`GET /v1/appStoreVersions/{id}/relationships/build`）
+    - `BetaGroupsService.Update`（`PATCH /v1/betaGroups/{id}`）
+    - `BetaGroupsService.GetRelationshipsBetaTesters`（`GET /v1/betaGroups/{id}/relationships/betaTesters`）
+    - `BetaGroupsService.GetRelationshipsBuilds`（`GET /v1/betaGroups/{id}/relationships/builds`）
+    - `BundleIDsService.Update`（`PATCH /v1/bundleIds/{id}`）
+    - `CertificatesService.Update`（`PATCH /v1/certificates/{id}`）
+    - `ReviewSubmissionItemsService.Update`（`PATCH /v1/reviewSubmissionItems/{id}`，挂载至 `svc.ReviewSubmissionItems()`）
+  - 现已实现 Apple OpenAPI 4.3 全部 **1,208 / 1,208（100.0%）** operation 覆盖（1,134 生成 + 74 手写）。
+
 ## v2.3.0 - 2026-12-21
 
 ### 阶段六：App Store Connect API 100% 全量覆盖（OpenAPI 4.3）

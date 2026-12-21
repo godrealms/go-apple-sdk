@@ -5,9 +5,36 @@ package AppStoreConnect
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 )
+
+func TestBundleIDsService_Update_Generated(t *testing.T) {
+	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != "PATCH" {
+			t.Errorf("method = %q, want PATCH", req.Method)
+		}
+		if req.URL.Path != "/v1/bundleIds/test-id" {
+			t.Errorf("path = %q, want /v1/bundleIds/test-id", req.URL.Path)
+		}
+		payload, err := io.ReadAll(req.Body)
+		if err != nil || !json.Valid(payload) {
+			t.Errorf("invalid request body: err=%v body=%q", err, string(payload))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+
+	got, err := svc.BundleIDs().Update(context.Background(), "test-id", &BundleIDUpdateRequest{})
+	if err != nil {
+		t.Fatalf("BundleIDs.Update: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected non-nil response")
+	}
+}
 
 func TestBundleIDsService_GetApp_Generated(t *testing.T) {
 	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

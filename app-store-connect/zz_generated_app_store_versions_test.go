@@ -430,6 +430,27 @@ func TestAppStoreVersionsService_GetRelationshipsAppStoreVersionSubmission_Gener
 	}
 }
 
+func TestAppStoreVersionsService_GetRelationshipsBuild_Generated(t *testing.T) {
+	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != "GET" {
+			t.Errorf("method = %q, want GET", req.Method)
+		}
+		if req.URL.Path != "/v1/appStoreVersions/test-id/relationships/build" {
+			t.Errorf("path = %q, want /v1/appStoreVersions/test-id/relationships/build", req.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+
+	got, err := svc.AppStoreVersions().GetRelationshipsBuild(context.Background(), "test-id", nil)
+	if err != nil {
+		t.Fatalf("AppStoreVersions.GetRelationshipsBuild: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected non-nil response")
+	}
+}
+
 func TestAppStoreVersionsService_GetRelationshipsCustomerReviews_Generated(t *testing.T) {
 	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != "GET" {

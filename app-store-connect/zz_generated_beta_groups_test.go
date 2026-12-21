@@ -5,9 +5,36 @@ package AppStoreConnect
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 )
+
+func TestBetaGroupsService_Update_Generated(t *testing.T) {
+	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != "PATCH" {
+			t.Errorf("method = %q, want PATCH", req.Method)
+		}
+		if req.URL.Path != "/v1/betaGroups/test-id" {
+			t.Errorf("path = %q, want /v1/betaGroups/test-id", req.URL.Path)
+		}
+		payload, err := io.ReadAll(req.Body)
+		if err != nil || !json.Valid(payload) {
+			t.Errorf("invalid request body: err=%v body=%q", err, string(payload))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+
+	got, err := svc.BetaGroups().Update(context.Background(), "test-id", &BetaGroupUpdateRequest{})
+	if err != nil {
+		t.Fatalf("BetaGroups.Update: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected non-nil response")
+	}
+}
 
 func TestBetaGroupsService_GetApp_Generated(t *testing.T) {
 	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -213,6 +240,48 @@ func TestBetaGroupsService_GetRelationshipsBetaRecruitmentCriterionCompatibleBui
 	got, err := svc.BetaGroups().GetRelationshipsBetaRecruitmentCriterionCompatibleBuildCheck(context.Background(), "test-id", nil)
 	if err != nil {
 		t.Fatalf("BetaGroups.GetRelationshipsBetaRecruitmentCriterionCompatibleBuildCheck: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected non-nil response")
+	}
+}
+
+func TestBetaGroupsService_GetRelationshipsBetaTesters_Generated(t *testing.T) {
+	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != "GET" {
+			t.Errorf("method = %q, want GET", req.Method)
+		}
+		if req.URL.Path != "/v1/betaGroups/test-id/relationships/betaTesters" {
+			t.Errorf("path = %q, want /v1/betaGroups/test-id/relationships/betaTesters", req.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+
+	got, err := svc.BetaGroups().GetRelationshipsBetaTesters(context.Background(), "test-id", nil)
+	if err != nil {
+		t.Fatalf("BetaGroups.GetRelationshipsBetaTesters: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected non-nil response")
+	}
+}
+
+func TestBetaGroupsService_GetRelationshipsBuilds_Generated(t *testing.T) {
+	svc, _ := newTestService(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != "GET" {
+			t.Errorf("method = %q, want GET", req.Method)
+		}
+		if req.URL.Path != "/v1/betaGroups/test-id/relationships/builds" {
+			t.Errorf("path = %q, want /v1/betaGroups/test-id/relationships/builds", req.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+
+	got, err := svc.BetaGroups().GetRelationshipsBuilds(context.Background(), "test-id", nil)
+	if err != nil {
+		t.Fatalf("BetaGroups.GetRelationshipsBuilds: %v", err)
 	}
 	if got == nil {
 		t.Fatal("expected non-nil response")

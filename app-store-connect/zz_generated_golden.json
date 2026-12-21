@@ -1552,6 +1552,11 @@
           "deprecated": true
         },
         {
+          "name": "GetRelationshipsBuild",
+          "method": "GET",
+          "path": "/v1/appStoreVersions/{id}/relationships/build"
+        },
+        {
           "name": "GetRelationshipsCustomerReviews",
           "method": "GET",
           "path": "/v1/appStoreVersions/{id}/relationships/customerReviews"
@@ -2363,6 +2368,11 @@
       "hand_written_service": true,
       "operations": [
         {
+          "name": "Update",
+          "method": "PATCH",
+          "path": "/v1/betaGroups/{id}"
+        },
+        {
           "name": "GetApp",
           "method": "GET",
           "path": "/v1/betaGroups/{id}/app"
@@ -2411,6 +2421,16 @@
           "name": "GetRelationshipsBetaRecruitmentCriterionCompatibleBuildCheck",
           "method": "GET",
           "path": "/v1/betaGroups/{id}/relationships/betaRecruitmentCriterionCompatibleBuildCheck"
+        },
+        {
+          "name": "GetRelationshipsBetaTesters",
+          "method": "GET",
+          "path": "/v1/betaGroups/{id}/relationships/betaTesters"
+        },
+        {
+          "name": "GetRelationshipsBuilds",
+          "method": "GET",
+          "path": "/v1/betaGroups/{id}/relationships/builds"
         }
       ]
     },
@@ -2860,6 +2880,11 @@
       "hand_written_service": true,
       "operations": [
         {
+          "name": "Update",
+          "method": "PATCH",
+          "path": "/v1/bundleIds/{id}"
+        },
+        {
           "name": "GetApp",
           "method": "GET",
           "path": "/v1/bundleIds/{id}/app"
@@ -2895,6 +2920,11 @@
       "api_name": "certificates",
       "hand_written_service": true,
       "operations": [
+        {
+          "name": "Update",
+          "method": "PATCH",
+          "path": "/v1/certificates/{id}"
+        },
         {
           "name": "GetPassTypeID",
           "method": "GET",
@@ -5907,6 +5937,16 @@
           "name": "Update",
           "method": "PATCH",
           "path": "/v1/promotedPurchases/{id}"
+        }
+      ]
+    },
+    "ReviewSubmissionItemsService": {
+      "api_name": "reviewSubmissionItems",
+      "operations": [
+        {
+          "name": "Update",
+          "method": "PATCH",
+          "path": "/v1/reviewSubmissionItems/{id}"
         }
       ]
     },

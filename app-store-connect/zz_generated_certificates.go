@@ -5,6 +5,23 @@ package AppStoreConnect
 
 import "context"
 
+// Update calls PATCH /v1/certificates/{id}.
+//
+// PATCH /v1/certificates/{id}
+func (s *CertificatesService) Update(ctx context.Context, id string, body *CertificateUpdateRequest) (*CertificateResponse, error) {
+	if isBlank(id) {
+		return nil, &ClientError{Message: "Certificates.Update: id is required"}
+	}
+	if body == nil {
+		return nil, &ClientError{Message: "Certificates.Update: body is required"}
+	}
+	var out CertificateResponse
+	if err := s.svc.do(ctx, "PATCH", buildPath("/v1/certificates", id), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetPassTypeID calls GET /v1/certificates/{id}/passTypeId.
 //
 // GET /v1/certificates/{id}/passTypeId

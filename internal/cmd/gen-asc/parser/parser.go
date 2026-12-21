@@ -69,7 +69,7 @@ func filterSkipped(rs []ir.Resource, set *skip.Set) []ir.Resource {
 		// not in the resource's path-pattern skip list.
 		keptOps := make([]ir.Operation, 0, len(r.Operations))
 		for _, op := range r.Operations {
-			if set.Skip(r.APIName, op.PathTemplate) {
+			if set.SkipOp(r.APIName, op.HTTPMethod, op.PathTemplate) {
 				continue
 			}
 			keptOps = append(keptOps, op)
