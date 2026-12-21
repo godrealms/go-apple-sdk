@@ -44,11 +44,15 @@ func Parse(data []byte, opts ...Option) (*ir.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	resources := extractResources(raw)
+	schemas, schemaGoNames := extractSchemas(raw)
+	resources := extractResources(raw, schemaGoNames)
 	if cfg.skip != nil {
 		resources = filterSkipped(resources, cfg.skip)
 	}
-	return &ir.Document{Resources: resources}, nil
+	return &ir.Document{
+		Resources: resources,
+		Schemas:   schemas,
+	}, nil
 }
 
 func filterSkipped(rs []ir.Resource, set *skip.Set) []ir.Resource {
@@ -85,9 +89,10 @@ func filterSkipped(rs []ir.Resource, set *skip.Set) []ir.Resource {
 // rawSpec is a minimal-surface OpenAPI 3 document — only the fields
 // we currently read. Unknown keys are ignored.
 type rawSpec struct {
-	OpenAPI string                     `json:"openapi"`
-	Info    rawInfo                    `json:"info"`
-	Paths   map[string]json.RawMessage `json:"paths"`
+	OpenAPI    string                     `json:"openapi"`
+	Info       rawInfo                    `json:"info"`
+	Paths      map[string]json.RawMessage `json:"paths"`
+	Components rawComponents              `json:"components"`
 }
 
 type rawInfo struct {
@@ -96,25 +101,81 @@ type rawInfo struct {
 }
 
 // rawPathItem is an OpenAPI Path Item Object. We model each HTTP verb
-// as an optional rawOperation.
+// as an optional rawOperation, plus path-level parameters.
 type rawPathItem struct {
-	Get    *rawOperation `json:"get,omitempty"`
-	Put    *rawOperation `json:"put,omitempty"`
-	Post   *rawOperation `json:"post,omitempty"`
-	Delete *rawOperation `json:"delete,omitempty"`
-	Patch  *rawOperation `json:"patch,omitempty"`
+	Parameters []rawParameter `json:"parameters,omitempty"`
+	Get        *rawOperation  `json:"get,omitempty"`
+	Put        *rawOperation  `json:"put,omitempty"`
+	Post       *rawOperation  `json:"post,omitempty"`
+	Delete     *rawOperation  `json:"delete,omitempty"`
+	Patch      *rawOperation  `json:"patch,omitempty"`
+}
+
+type rawParameter struct {
+	Name        string     `json:"name"`
+	In          string     `json:"in"`
+	Description string     `json:"description"`
+	Required    bool       `json:"required"`
+	Schema      *rawSchema `json:"schema"`
+}
+
+type rawRequestBody struct {
+	Required bool                      `json:"required"`
+	Content  map[string]rawMediaObject `json:"content"`
+}
+
+type rawResponse struct {
+	Description string                    `json:"description"`
+	Content     map[string]rawMediaObject `json:"content"`
+}
+
+type rawMediaObject struct {
+	Schema *rawSchema `json:"schema"`
 }
 
 type rawOperation struct {
-	OperationID  string          `json:"operationId"`
-	Summary      string          `json:"summary"`
-	Tags         []string        `json:"tags"`
-	Deprecated   bool            `json:"deprecated"`
-	ExternalDocs rawExternalDocs `json:"externalDocs"`
+	OperationID  string                 `json:"operationId"`
+	Summary      string                 `json:"summary"`
+	Tags         []string               `json:"tags"`
+	Deprecated   bool                   `json:"deprecated"`
+	ExternalDocs rawExternalDocs        `json:"externalDocs"`
+	Parameters   []rawParameter         `json:"parameters,omitempty"`
+	RequestBody  *rawRequestBody        `json:"requestBody,omitempty"`
+	Responses    map[string]rawResponse `json:"responses,omitempty"`
 }
 
 type rawExternalDocs struct {
 	URL string `json:"url"`
+}
+
+// resourceGoNameOverrides maps OpenAPI resource names whose idiomatic Go
+// Service prefix differs from naming.PascalCase (e.g. plural "IDs").
+var resourceGoNameOverrides = map[string]string{
+	"bundleIds": "BundleIDs",
+}
+
+// handWrittenServiceResources lists OpenAPI resource names whose Go
+// <Name>Service struct and Service.<Name>() accessor already exist in
+// hand-written app-store-connect/*.go files.
+var handWrittenServiceResources = map[string]bool{
+	"apps":                         true,
+	"appStoreVersions":             true,
+	"appStoreVersionSubmissions":   true,
+	"appStoreVersionLocalizations": true,
+	"reviewSubmissions":            true,
+	"appScreenshotSets":            true,
+	"appScreenshots":               true,
+	"builds":                       true,
+	"betaGroups":                   true,
+	"betaTesterInvitations":        true,
+	"bundleIds":                    true,
+	"certificates":                 true,
+	"profiles":                     true,
+	"users":                        true,
+	"userInvitations":              true,
+	"customerReviews":              true,
+	"inAppPurchases":               true,
+	"subscriptionGroups":           true,
 }
 
 func decodeRaw(data []byte) (*rawSpec, error) {
@@ -136,7 +197,7 @@ func decodeRaw(data []byte) (*rawSpec, error) {
 // group are attached with canonical names derived from HTTP verb +
 // path shape (List/Get/Create/Update/Replace/Delete) plus a
 // verb+PascalCase(tail) fallback for sub-resource paths.
-func extractResources(raw *rawSpec) []ir.Resource {
+func extractResources(raw *rawSpec, schemaGoNames map[string]string) []ir.Resource {
 	groups := make(map[string][]pathOp)
 	for pathTmpl, rawItem := range raw.Paths {
 		ver, apiName := parseVersionAndResource(pathTmpl)
@@ -156,10 +217,11 @@ func extractResources(raw *rawSpec) []ir.Resource {
 				continue
 			}
 			groups[apiName] = append(groups[apiName], pathOp{
-				Version: ver,
-				Path:    pathTmpl,
-				Verb:    verb,
-				Op:      op,
+				Version:    ver,
+				Path:       pathTmpl,
+				Verb:       verb,
+				PathParams: item.Parameters,
+				Op:         op,
 			})
 		}
 	}
@@ -172,11 +234,16 @@ func extractResources(raw *rawSpec) []ir.Resource {
 
 	out := make([]ir.Resource, 0, len(names))
 	for _, apiName := range names {
-		ops := buildOperations(apiName, groups[apiName])
+		ops := buildOperations(apiName, groups[apiName], schemaGoNames)
+		goName := naming.PascalCase(apiName)
+		if override, ok := resourceGoNameOverrides[apiName]; ok {
+			goName = override
+		}
 		out = append(out, ir.Resource{
-			Name:       naming.PascalCase(apiName),
-			APIName:    apiName,
-			Operations: ops,
+			Name:               goName,
+			APIName:            apiName,
+			HandWrittenService: handWrittenServiceResources[apiName],
+			Operations:         ops,
 		})
 	}
 	return out
@@ -184,10 +251,11 @@ func extractResources(raw *rawSpec) []ir.Resource {
 
 // pathOp is a single HTTP verb + path template + raw operation body.
 type pathOp struct {
-	Version string
-	Path    string
-	Verb    string
-	Op      *rawOperation
+	Version    string
+	Path       string
+	Verb       string
+	PathParams []rawParameter
+	Op         *rawOperation
 }
 
 func verbOps(item *rawPathItem) map[string]*rawOperation {
@@ -243,7 +311,7 @@ func parseVersionAndResource(p string) (string, string) {
 // named ir.Operation entries, disambiguating cross-version collisions
 // (e.g. /v1/foo/{id} deprecated vs /v2/foo/{id} active) so every
 // operation within a Resource has a unique Go method name.
-func buildOperations(apiName string, ops []pathOp) []ir.Operation {
+func buildOperations(apiName string, ops []pathOp, schemaGoNames map[string]string) []ir.Operation {
 	sort.SliceStable(ops, func(i, j int) bool {
 		if ops[i].Path != ops[j].Path {
 			return ops[i].Path < ops[j].Path
@@ -259,11 +327,20 @@ func buildOperations(apiName string, ops []pathOp) []ir.Operation {
 			ver, _ = parseVersionAndResource(po.Path)
 		}
 		name := operationName(apiName, po)
+		pathParams, queryParams := extractOperationParams(po)
+		reqBody := extractRequestBody(po.Op, schemaGoNames)
+		respBody, rawResp, noContent := extractResponseBody(po.Op, schemaGoNames)
 		out = append(out, ir.Operation{
 			Name:         name,
 			APIVersion:   ver,
 			HTTPMethod:   po.Verb,
 			PathTemplate: po.Path,
+			PathParams:   pathParams,
+			QueryParams:  queryParams,
+			RequestBody:  reqBody,
+			ResponseBody: respBody,
+			RawResponse:  rawResp,
+			NoContent:    noContent,
 			Summary:      po.Op.Summary,
 			Deprecated:   po.Op.Deprecated,
 			DocURL:       po.Op.ExternalDocs.URL,

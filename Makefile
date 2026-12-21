@@ -1,4 +1,12 @@
-.PHONY: fmt vet lint test race vuln check tidy
+.PHONY: fmt vet lint test race vuln check tidy gen update-spec
+
+# Regenerate App Store Connect API types, services, smoke tests, and golden manifest.
+gen:
+	go run ./internal/cmd/gen-asc -mode=gen -out=app-store-connect
+
+# Fetch Apple's latest App Store Connect OpenAPI spec and update version lock.
+update-spec:
+	./scripts/update-spec.sh
 
 # Format all Go sources.
 fmt:

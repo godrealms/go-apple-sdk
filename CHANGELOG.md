@@ -3,6 +3,28 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。自 `v2.0.0` 起模块路径为
 `github.com/godrealms/go-apple-sdk/v2`，import 需相应更新。
 
+## v2.3.0 - 2026-12-21
+
+### 阶段六：App Store Connect API 100% 全量覆盖（OpenAPI 4.3）
+
+#### Added
+
+- **App Store Connect 全量 API 覆盖**：基于 Apple 官方 OpenAPI 4.3 规范，通过 `internal/cmd/gen-asc` 代码生成器生成 **371 个文件**、**4,067 个强类型 Schema/枚举** 与 **184 个资源**（19 个手写精品 Service + 169 个自动生成 Service，共 **188 个子服务入口**），全部统一挂载在同一 `*AppStoreConnect.Service` 上，与现有 19 个手写 Service 共享同一套鉴权、重试、日志 Hook 与路径穿越防护，向后兼容零破坏。
+- **细粒度 per-path Skip 与手写 Hub 资源无缝扩展**：`internal/cmd/gen-asc/skip/skip.txt` 升级为路径级跳过策略，手写 hub 资源（`apps`、`builds`、`appStoreVersions`、`betaGroups`、`inAppPurchases` 等）保留全部手写精品方法不变，其余 sub-path（如 `svc.Apps().GetAppInfos(...)`、`svc.Builds().GetPerfPowerMetrics(...)` 等）自动追加到对应的手写 `*Service` 类型上。
+- **`internal/cmd/gen-asc` 完整代码生成管线**：
+  - 扩展 `ir` 与 `parser`（新增 `parser/schema.go`），完整解析 `components.schemas`（`$ref`、枚举、嵌套结构体提升、指针破环、复用 24 个手写类型）、path/query 参数、请求体及 JSON / CSV / 204 响应；
+  - 新增 `internal/cmd/gen-asc/render` 渲染器，统一通过 `go/format` 输出 `zz_generated_types.go`、`zz_generated_service_wiring.go`、`zz_generated_<resource>.go`、`zz_generated_<resource>_test.go` 与确定性清单 `zz_generated_golden.json`；
+  - `gen-asc` CLI 新增 `-mode=gen`、`-out`、`-only`、`-dry-run` 选项。
+- **三层自动化验证体系**：
+  - 为每个生成的 API 方法自动生成 `httptest` smoke test，校验 HTTP 方法、路径参数替换、请求体 JSON 合法性与响应解码；
+  - 新增手写 `app-store-connect/golden_test.go`（`TestGoldenFreshness` 校验 vendored spec SHA256 与 golden 一致性，`TestGoldenServiceMethodsExist` 通过反射校验所有服务入口与方法）；
+  - `openapi_contract_test.go` 扩展覆盖全部生成端点的路径与 HTTP 方法契约校验。
+- **工具链与文档集成**：`Makefile` 新增 `make gen` / `make update-spec` 目标；`app-store-connect/doc.go` 新增 `//go:generate` 指令；同步更新 `README.md` 与 `APP_STORE_CONNECT_API_PLAN.md`。
+
+#### Engineering & Tests
+
+- 全量验收：`make gen` 与 `go generate ./app-store-connect` 字节级可复现；`go vet ./...`、`go test -race -cover ./...`（`app-store-connect` `70.3%`、`gen-asc/naming` `96.8%`、`parser` `84.3%`、`render` `80.7%`、`skip` `92.0%`）与 `golangci-lint run ./...`（`0 issues`）全部通过。
+
 ## v2.2.0 - 2026-12-17
 
 ### 全仓深度代码审查与工程加固批次（2026-12-17）

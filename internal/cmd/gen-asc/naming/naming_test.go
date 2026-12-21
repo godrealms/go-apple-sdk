@@ -90,3 +90,59 @@ func TestAcronymsLongestFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestSnakeCase(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"", ""},
+		{"apps", "apps"},
+		{"analyticsReports", "analytics_reports"},
+		{"bundleIds", "bundle_ids"},
+		{"HTTPServer", "http_server"},
+		{"app-store.v2", "app_store_v2"},
+	}
+	for _, c := range cases {
+		if got := SnakeCase(c.in); got != c.want {
+			t.Errorf("SnakeCase(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestEnumConstName(t *testing.T) {
+	cases := []struct {
+		typeName, val, want string
+	}{
+		{"Platform", "IOS", "PlatformIos"},
+		{"Platform", "MAC_OS", "PlatformMacOs"},
+		{"Status", "API_URL", "StatusAPIURL"},
+		{"Empty", "---", "EmptyValue"},
+	}
+	for _, c := range cases {
+		if got := EnumConstName(c.typeName, c.val); got != c.want {
+			t.Errorf("EnumConstName(%q, %q) = %q, want %q", c.typeName, c.val, got, c.want)
+		}
+	}
+}
+
+func TestSafeParamName(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"", "param"},
+		{"id", "id"},
+		{"type", "typeParam"},
+		{"foo_bar", "fooBar"},
+	}
+	for _, c := range cases {
+		if got := SafeParamName(c.in); got != c.want {
+			t.Errorf("SafeParamName(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestPascalCase_Delimited(t *testing.T) {
+	if got, want := PascalCase("foo_bar-baz.API"), "FooBarBazAPI"; got != want {
+		t.Errorf("PascalCase delimited = %q, want %q", got, want)
+	}
+}

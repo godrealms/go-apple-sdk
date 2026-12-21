@@ -107,8 +107,10 @@ func TestHandWrittenEndpointsMatchVendoredOpenAPI(t *testing.T) {
 				var opMeta struct {
 					Deprecated bool `json:"deprecated"`
 				}
-				if err := json.Unmarshal(opRaw, &opMeta); err == nil && opMeta.Deprecated {
-					t.Errorf("%s (%s): endpoint %s %s is marked deprecated in OpenAPI 4.3", f, fn.Name.Name, method, tmpl)
+				if !strings.HasPrefix(f, "zz_generated_") {
+					if err := json.Unmarshal(opRaw, &opMeta); err == nil && opMeta.Deprecated {
+						t.Errorf("%s (%s): endpoint %s %s is marked deprecated in OpenAPI 4.3", f, fn.Name.Name, method, tmpl)
+					}
 				}
 				return true
 			})

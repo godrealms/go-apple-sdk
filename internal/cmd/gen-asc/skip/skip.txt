@@ -1,55 +1,77 @@
 # internal/cmd/gen-asc/skip/skip.txt
 #
-# 这些资源由手写精品 Service 覆盖，generator 跳过不生成。
+# 这些路径由手写精品 Service 覆盖，generator 跳过不生成。
 # 新增手写 Service 时同步追加到这里；删除手写 Service 时从这里移除。
-# 条目粒度 = OpenAPI 资源名（lowerCamel），不是 Go 命名。
-# 一个手写 Service 可以占多行。
+# 条目粒度 = OpenAPI 资源名（lowerCamel），支持两种行格式（详见 skip.go）：
+#   resource                        — 跳整个资源
+#   resource path-pattern           — 跳该资源下匹配 path 的 op（支持 "/*" 前缀）
 #
-# 支持两种行格式（详见 skip.go 包文档）：
-#   resource                        — 跳整个资源（当前所有条目）
-#   resource path-pattern           — 跳该资源下匹配 path 的 op
-#
-# path-pattern 是确切 path（如 "/v1/apps/{id}"）或前缀（"/v1/apps/{id}/relationships/*"）。
-# 当 Phase 6.2 开始按 sub-path 决定生成哪些 ops 时，逐步把当前的 "resource" 行
-# 拆细成 path-pattern 形式（例：apps 资源的 86 个 op 中 3 个被 AppsService 覆盖，
-# 其它应该流到 generator 生成新 service）。本次只引入机制；分类工作归 Phase 6.2。
+# 对于手写 hub 资源（apps / builds / appStoreVersions 等），这里仅跳过手写已实现的
+# 基础路径，其余 sub-path 会自动生成到对应的手写 *<Name>Service 上，实现 100% 全量覆盖。
 
-# AppsService
-apps
+# AppsService (/v1/apps, /v1/apps/{id})
+apps /v1/apps
+apps /v1/apps/{id}
 
-# AppStoreVersions & ReviewSubmissions family
-appStoreVersions
+# AppStoreVersionsService (/v1/appStoreVersions, /v1/appStoreVersions/{id}, relationships/build)
+appStoreVersions /v1/appStoreVersions
+appStoreVersions /v1/appStoreVersions/{id}
+appStoreVersions /v1/appStoreVersions/{id}/relationships/build
+
+# AppStoreVersionSubmissionsService (legacy 1-op resource, fully hand-written)
 appStoreVersionSubmissions
-appStoreVersionLocalizations
-reviewSubmissions
+
+# AppStoreVersionLocalizationsService
+appStoreVersionLocalizations /v1/appStoreVersionLocalizations
+appStoreVersionLocalizations /v1/appStoreVersionLocalizations/{id}
+
+# ReviewSubmissionsService (covers reviewSubmissions base + items, and all of reviewSubmissionItems)
+reviewSubmissions /v1/reviewSubmissions
+reviewSubmissions /v1/reviewSubmissions/{id}
+reviewSubmissions /v1/reviewSubmissions/{id}/items
 reviewSubmissionItems
 
-# Screenshots upload flow (AppScreenshotSetsService + AppScreenshotsService)
-appScreenshotSets
+# AppScreenshotSetsService + AppScreenshotsService
+appScreenshotSets /v1/appScreenshotSets
+appScreenshotSets /v1/appScreenshotSets/{id}
 appScreenshots
 
-# TestFlight (BuildsService + BetaGroupsService + BetaTesterInvitationsService)
-builds
-betaGroups
+# BuildsService
+builds /v1/builds
+builds /v1/builds/{id}
+
+# BetaGroupsService + BetaTesterInvitationsService
+betaGroups /v1/betaGroups
+betaGroups /v1/betaGroups/{id}
+betaGroups /v1/betaGroups/{id}/relationships/builds
+betaGroups /v1/betaGroups/{id}/relationships/betaTesters
 betaTesterInvitations
 
-# Provisioning (BundleIDsService + CertificatesService + ProfilesService)
-bundleIds
-certificates
-profiles
+# BundleIDsService + CertificatesService + ProfilesService
+bundleIds /v1/bundleIds
+bundleIds /v1/bundleIds/{id}
+certificates /v1/certificates
+certificates /v1/certificates/{id}
+profiles /v1/profiles
+profiles /v1/profiles/{id}
 
-# Users & invitations (UsersService + UserInvitationsService)
-users
-userInvitations
+# UsersService + UserInvitationsService
+users /v1/users
+users /v1/users/{id}
+userInvitations /v1/userInvitations
+userInvitations /v1/userInvitations/{id}
 
-# CustomerReviewsService handles both resources
-customerReviews
+# CustomerReviewsService (covers customerReviews base/response + all of customerReviewResponses)
+customerReviews /v1/customerReviews/{id}
+customerReviews /v1/customerReviews/{id}/response
 customerReviewResponses
 
-# ReportsService handles both resources
+# ReportsService (1-op gzip resources, fully hand-written)
 salesReports
 financeReports
 
-# InAppPurchasesService + SubscriptionGroupsService
-inAppPurchases
-subscriptionGroups
+# InAppPurchasesService (v2 base CRUD) + SubscriptionGroupsService (v1 base CRUD)
+inAppPurchases /v2/inAppPurchases
+inAppPurchases /v2/inAppPurchases/{id}
+subscriptionGroups /v1/subscriptionGroups
+subscriptionGroups /v1/subscriptionGroups/{id}

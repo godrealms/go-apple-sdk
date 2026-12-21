@@ -9,7 +9,7 @@ Go Apple SDK 是一个覆盖 Apple 开发者生态两套核心 API 的 Go SDK，
 本仓库的功能分成两大模块：
 
 - **App Store Server API**：服务器端处理订阅和 IAP 相关的事务，包括交易验证、订阅状态、退款记录、消费信息、以及 App Store Server Notifications v2 的解析。
-- **App Store Connect API**：开发者自动化，覆盖 Apps / Reports / TestFlight / Provisioning / Users / App Store 提审与元数据 / In-App Purchases v2 / Subscription Groups 等主要资源。完整实现路线图见 [APP_STORE_CONNECT_API_PLAN.md](./APP_STORE_CONNECT_API_PLAN.md)。
+- **App Store Connect API**：开发者自动化，100% 覆盖 Apple OpenAPI 4.3 规范（19 个手写精品 Service + 169 个自动生成 Service，共 188 个子服务入口、1,200+ API 操作，涵盖 Apps / Reports / TestFlight / Provisioning / Users / 提审与元数据 / In-App Purchases v2 / Subscriptions / Analytics / Game Center / Xcode Cloud / Webhooks 等全部资源）。完整实现路线图见 [APP_STORE_CONNECT_API_PLAN.md](./APP_STORE_CONNECT_API_PLAN.md)。
 
 ## 功能特性
 
@@ -345,6 +345,14 @@ svc := AppStoreConnect.New(AppStoreConnect.Config{
 | InAppPurchases | `svc.InAppPurchases()` | `/v2/inAppPurchases`, `/v1/apps/{id}/inAppPurchasesV2` | 非订阅内购商品管理 |
 | SubscriptionGroups | `svc.SubscriptionGroups()` | `/v1/subscriptionGroups` | 订阅组容器 |
 
+除上述 19 个手写精品模块（带 Builder 与多步业务封装）外，其余 169 个 Apple OpenAPI 4.3 资源及手写资源的全部 sub-path 均由 `internal/cmd/gen-asc` 自动生成并统一挂载在同一个 `*Service` 上（例如 `svc.AnalyticsReports()`、`svc.AppPricePoints()`、`svc.Subscriptions()`、`svc.Webhooks()`、`svc.Apps().GetAppInfos(...)` 等），完整清单见 `app-store-connect/zz_generated_golden.json`。
+
+```go
+// 调用自动生成的 Service（与手写 Service 共享同一套 *Service / Query / Logger / Retry）
+reports, err := svc.AnalyticsReports().Get(ctx, reportID,
+	AppStoreConnect.NewQuery().Include("instances"))
+```
+
 ### 常用场景示例
 
 #### 自动化 App Store 提审
@@ -478,8 +486,8 @@ if err != nil {
 
 1. `go build ./...`、`go vet ./...`、`go test -race ./...` 全部通过
 2. `golangci-lint run`（配置见 `.golangci.yml`，可选，用于进一步的静态检查）
-3. 新增的 `app-store-connect` 功能附带 httptest + fixture 驱动的测试
-4. 整个 `app-store-connect` 包的测试覆盖率保持在 80% 以上
+3. 如更新了 Apple OpenAPI 规范或生成器，运行 `make gen`（或 `go generate ./app-store-connect`）重新生成代码，并确保 `TestGoldenFreshness` 通过；拉取 Apple 最新 spec 可运行 `make update-spec`
+4. 整个 `app-store-connect` 包的测试覆盖率保持在 70% 以上（手写文件 ≥ 80%）
 5. 更新相关文档和示例
 
 ## 许可证

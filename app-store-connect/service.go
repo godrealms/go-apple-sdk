@@ -156,6 +156,8 @@ type Service struct {
 	appScreenshots               *AppScreenshotsService
 	inAppPurchases               *InAppPurchasesService
 	subscriptionGroups           *SubscriptionGroupsService
+
+	generatedServices
 }
 
 // NewSafeHTTPClient constructs an *http.Client with the given timeout and a
@@ -243,6 +245,7 @@ func New(cfg Config) *Service {
 	s.appScreenshots = &AppScreenshotsService{svc: s}
 	s.inAppPurchases = &InAppPurchasesService{svc: s}
 	s.subscriptionGroups = &SubscriptionGroupsService{svc: s}
+	s.initGeneratedServices()
 	return s
 }
 

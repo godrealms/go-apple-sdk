@@ -19,3 +19,5 @@
 //	    Authorizer: myAuth,
 //	})
 package AppStoreConnect
+
+//go:generate go run ../internal/cmd/gen-asc -mode=gen -out=.

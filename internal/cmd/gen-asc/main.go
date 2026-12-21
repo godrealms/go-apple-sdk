@@ -26,6 +26,7 @@ import (
 
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/ir"
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/parser"
+	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/render"
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/skip"
 	"github.com/godrealms/go-apple-sdk/v2/internal/cmd/gen-asc/spec"
 )
@@ -35,10 +36,13 @@ func main() {
 	log.SetPrefix("gen-asc: ")
 
 	var (
-		mode      = flag.String("mode", "list", "one of: list, dump-ir")
+		mode      = flag.String("mode", "list", "one of: list, dump-ir, gen")
 		skipPath  = flag.String("skip", defaultSkipPath(), "path to skip.txt")
 		applySkip = flag.Bool("apply-skip", true, "filter out hand-written resources")
 		pretty    = flag.Bool("pretty", true, "pretty-print JSON output")
+		outDir    = flag.String("out", defaultOutDir(), "output directory for -mode=gen")
+		only      = flag.String("only", "", "optional single resource name for incremental -mode=gen")
+		dryRun    = flag.Bool("dry-run", false, "render in memory without writing files")
 	)
 	flag.Parse()
 
@@ -52,8 +56,22 @@ func main() {
 		printTable(doc, *applySkip)
 	case "dump-ir":
 		printJSON(doc, *pretty)
+	case "gen":
+		files, err := render.RenderAll(doc, render.Config{
+			OutDir: *outDir,
+			Only:   *only,
+			DryRun: *dryRun,
+		})
+		if err != nil {
+			log.Fatalf("gen: %v", err)
+		}
+		if *dryRun {
+			log.Printf("dry-run: rendered %d files (%d schemas, %d resources)", len(files), len(doc.Schemas), len(doc.Resources))
+		} else {
+			log.Printf("wrote %d files to %s (%d schemas, %d resources)", len(files), *outDir, len(doc.Schemas), len(doc.Resources))
+		}
 	default:
-		log.Fatalf("unknown -mode %q (want: list, dump-ir)", *mode)
+		log.Fatalf("unknown -mode %q (want: list, dump-ir, gen)", *mode)
 	}
 }
 
@@ -117,6 +135,21 @@ func defaultSkipPath() string {
 	if _, file, _, ok := runtime.Caller(0); ok {
 		candidate := filepath.Join(filepath.Dir(file), "skip", "skip.txt")
 		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return rel
+}
+
+func defaultOutDir() string {
+	const rel = "app-store-connect"
+	if info, err := os.Stat(rel); err == nil && info.IsDir() {
+		return rel
+	}
+	if _, file, _, ok := runtime.Caller(0); ok {
+		// internal/cmd/gen-asc/main.go -> repo root -> app-store-connect
+		candidate := filepath.Join(filepath.Dir(file), "..", "..", "..", rel)
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
 			return candidate
 		}
 	}
